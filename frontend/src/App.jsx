@@ -13,6 +13,7 @@ import Lightbox from './components/Lightbox';
 import PriceCalculator from './components/PriceCalculator';
 import SoftBackground from './components/ui/SoftBackground';
 import Toast from './components/ui/Toast';
+import { SiteDataProvider } from './context/SiteDataContext';
 import { useContent } from './hooks/useContent';
 import { useLikes } from './hooks/useLikes';
 import { useProjects } from './hooks/useProjects';
@@ -55,42 +56,51 @@ export default function App() {
   };
 
   return (
-    <div>
-      <SoftBackground />
-      <Header content={content} themeProps={themeProps} onNav={scrollTo} onAdmin={() => scrollTo('admin')} />
+    <SiteDataProvider
+      content={content}
+      saveContent={save}
+      projectsHook={projectsHook}
+      likes={likes}
+      themeProps={themeProps}
+      notify={notify}
+    >
+      <div>
+        <SoftBackground />
+        <Header content={content} themeProps={themeProps} onNav={scrollTo} onAdmin={() => scrollTo('admin')} />
 
-      {page === 'home' && (
-        <main className="wrap page flow">
-          <Hero onCta={() => scrollTo('contact')} onGallery={() => scrollTo('gallery')} />
-          <FeaturedSlider items={allForSlider} onOpen={setSelectedId} />
-          <Gallery hook={projectsHook} likes={likes} onOpen={setSelectedId} notify={notify} categories={content.categories} />
-          <About />
-          <Contact notify={notify} />
-        </main>
-      )}
-      {page === 'price' && <PriceCalculator content={content} onBack={() => scrollTo('top')} notify={notify} />}
-      {page === 'fonts' && <FontPreview content={content} onBack={() => scrollTo('top')} />}
-      {page === 'admin' && (
-        admin
-          ? <Dashboard content={content} notify={notify} onContent={async (patch) => { await save(patch); }} onExit={async () => { await api.logout(); setAdmin(false); scrollTo('top'); }} />
-          : <Login notify={notify} onOk={() => { setAdmin(true); notify('خوش آمدید'); }} />
-      )}
+        {page === 'home' && (
+          <main className="wrap page flow">
+            <Hero onCta={() => scrollTo('contact')} onGallery={() => scrollTo('gallery')} />
+            <FeaturedSlider items={allForSlider} onOpen={setSelectedId} />
+            <Gallery hook={projectsHook} likes={likes} onOpen={setSelectedId} notify={notify} categories={content.categories} />
+            <About />
+            <Contact notify={notify} />
+          </main>
+        )}
+        {page === 'price' && <PriceCalculator content={content} onBack={() => scrollTo('top')} notify={notify} />}
+        {page === 'fonts' && <FontPreview content={content} onBack={() => scrollTo('top')} />}
+        {page === 'admin' && (
+          admin
+            ? <Dashboard content={content} notify={notify} onContent={async (patch) => { await save(patch); }} onExit={async () => { await api.logout(); setAdmin(false); scrollTo('top'); }} />
+            : <Login notify={notify} onOk={() => { setAdmin(true); notify('خوش آمدید'); }} />
+        )}
 
-      <Footer content={content} onAdmin={() => scrollTo('admin')} onHome={() => scrollTo('top')} isAdminPage={page === 'admin'} />
+        <Footer content={content} onAdmin={() => scrollTo('admin')} onHome={() => scrollTo('top')} isAdminPage={page === 'admin'} />
 
-      <Lightbox
-        project={selected}
-        all={allForSlider}
-        liked={selected ? likes.liked.has(selected.id) : false}
-        count={selected ? (likes.counts[selected.id] ?? selected.likes) : 0}
-        onClose={() => setSelectedId(null)}
-        onPrev={() => step(1)}
-        onNext={() => step(-1)}
-        onLike={() => selected && likes.toggle(selected, selected.likes)}
-        whatsapp={content.whatsapp}
-      />
-      <Toast toast={toast && toast.split(' @')[0]} />
-      {contentLoading && <span className="hidden" />}
-    </div>
+        <Lightbox
+          project={selected}
+          all={allForSlider}
+          liked={selected ? likes.liked.has(selected.id) : false}
+          count={selected ? (likes.counts[selected.id] ?? selected.likes) : 0}
+          onClose={() => setSelectedId(null)}
+          onPrev={() => step(1)}
+          onNext={() => step(-1)}
+          onLike={() => selected && likes.toggle(selected, selected.likes)}
+          whatsapp={content.whatsapp}
+        />
+        <Toast toast={toast && toast.split(' @')[0]} />
+        {contentLoading && <span className="hidden" />}
+      </div>
+    </SiteDataProvider>
   );
 }

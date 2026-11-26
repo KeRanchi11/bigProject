@@ -7,6 +7,7 @@ export function useProjects() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [category, setCategory] = useState('همه');
+  const [tag, setTag] = useState('همه');
   const [sort, setSort] = useState('new'); // new | popular
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
@@ -17,7 +18,7 @@ export function useProjects() {
     setLoading(true);
     setError('');
     try {
-      const j = await api.projects({ page, limit, category, sort, q });
+      const j = await api.projects({ page, limit, category, tag: tag !== 'همه' ? tag : '', sort, q });
       setProjects(j.projects || []);
       setTotal(j.total || 0);
     } catch (e) {
@@ -25,9 +26,9 @@ export function useProjects() {
     } finally {
       setLoading(false);
     }
-  }, [page, category, sort, q]);
+  }, [page, category, tag, sort, q]);
 
   useEffect(() => { load(); }, [load]);
 
-  return { projects, setProjects, page, setPage, total, limit, category, setCategory, sort, setSort, q, setQ, loading, error, reload: load };
+  return { projects, setProjects, page, setPage, total, limit, category, setCategory, tag, setTag, sort, setSort, q, setQ, loading, error, reload: load };
 }

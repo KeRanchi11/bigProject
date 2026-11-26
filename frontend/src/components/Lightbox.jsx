@@ -1,8 +1,15 @@
 import { X } from 'lucide-react';
 import { useEffect } from 'react';
+import { useSiteData } from '../context/SiteDataContext';
 import { faNum } from '../lib/pricing';
+import EditableText, { EditSafe } from './ui/EditableText';
 
 export default function Lightbox({ project, all, liked, count, onClose, onPrev, onNext, onLike, whatsapp }) {
+  const site = useSiteData();
+  const likedText = site ? site.t('lightbox.likedLabel', 'پسندیده شد') : 'پسندیده شد';
+  const likeText = site ? site.t('lightbox.likeLabel', 'بپسند') : 'بپسند';
+  const orderText = site ? site.t('lightbox.orderBtn', 'سفارش در واتساپ') : 'سفارش در واتساپ';
+
   useEffect(() => {
     const fn = (e) => {
       if (e.key === 'Escape') onClose();
@@ -30,8 +37,12 @@ export default function Lightbox({ project, all, liked, count, onClose, onPrev, 
             )}
           </div>
           <div className="flex items-center gap-2">
-            <button className="btn-ghost" onClick={onLike}>❤️ {faNum(count ?? project.likes ?? 0)} {liked ? 'پسندیده شد' : 'بپسند'}</button>
-            <a className="btn-acc" target="_blank" rel="noreferrer" href={'https://wa.me/' + (whatsapp || '989121234567') + '?text=' + encodeURIComponent('سلام، درباره «' + project.title + '» مشاوره می‌خواهم.')}>سفارش در واتساپ</a>
+            <EditSafe type="button" className="btn-ghost" onClick={onLike}>
+              ❤️ {faNum(count ?? project.likes ?? 0)} <EditableText textKey={liked ? 'lightbox.likedLabel' : 'lightbox.likeLabel'} fallback={liked ? likedText : likeText} />
+            </EditSafe>
+            <EditSafe as="a" className="btn-acc" target="_blank" rel="noreferrer" href={'https://wa.me/' + (whatsapp || '989121234567') + '?text=' + encodeURIComponent('سلام، درباره «' + project.title + '» مشاوره می‌خواهم.')}>
+              <EditableText textKey="lightbox.orderBtn" fallback={orderText} />
+            </EditSafe>
           </div>
         </div>
       </div>

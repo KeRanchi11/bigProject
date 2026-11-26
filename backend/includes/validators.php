@@ -7,9 +7,9 @@ const ALLOWED_CATEGORIES = ['نئون', 'سردر فروشگاه', 'حروف ب�
 const ALLOWED_SORTS = ['new', 'popular'];
 const ALLOWED_PALETTES = ['ember', 'ocean', 'forest', 'violet', 'gold', 'rose', 'teal', 'midnight'];
 
-function valid_categories(mixed $v): bool {
+function valid_categories(mixed $v, int $maxCount = 20): bool {
   $arr = is_string($v) ? json_decode($v, true) : $v;
-  if (!is_array($arr) || $arr === [] || count($arr) > 20) return false;
+  if (!is_array($arr) || $arr === [] || count($arr) > $maxCount) return false;
   foreach ($arr as $c) {
     if (!is_string($c)) return false;
     $c = trim($c);

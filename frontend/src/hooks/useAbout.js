@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSiteData } from '../context/SiteDataContext';
 import { api } from '../lib/api';
 
 export const DEFAULT_ABOUT = {
@@ -9,13 +10,15 @@ export const DEFAULT_ABOUT = {
   image: ''
 };
 
-// About reads its dedicated table (GET /api/about) — independent of site_content.
+// About reads its dedicated table (GET /api/about) — shared via SiteDataContext when available.
 export function useAbout() {
+  const ctx = useSiteData();
   const [about, setAbout] = useState(DEFAULT_ABOUT);
   useEffect(() => {
+    if (ctx) return;
     api.getAbout()
       .then((j) => { if (j.about) setAbout({ ...DEFAULT_ABOUT, ...j.about }); })
       .catch(() => {});
-  }, []);
-  return { about };
+  }, [ctx]);
+  return { about: ctx ? ctx.about : about };
 }

@@ -1,19 +1,36 @@
+import { ChevronDown, Eye, Images, KeyRound, LogOut, Settings, Tags, Type } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useSiteData } from '../../context/SiteDataContext';
+import { DEFAULT_BUSINESS_TAGS } from '../../hooks/useContent';
 import { api } from '../../lib/api';
 import { PALETTE_META } from '../ui/PalettePicker';
 import FileField from '../ui/FileField';
+import LiveEditor from './LiveEditor';
+import TagPicker from './TagPicker';
 
 const CATS = ['نئون', 'سردر فروشگاه', 'حروف برجسته', 'بیلبورد'];
 
+const ADMIN_TABS = [
+  { id: 'live', label: 'پیش‌نمایش زنده', group: 'مدیریت و محتوا', icon: Eye },
+  { id: 'projects', label: 'نمونه‌کارها', group: 'مدیریت و محتوا', icon: Images },
+  { id: 'cats', label: 'دسته‌بندی‌ها', group: 'مدیریت و محتوا', icon: Tags },
+  { id: 'fonts', label: 'فونت‌ها', group: 'مدیریت و محتوا', icon: Type },
+  { id: 'settings', label: 'تنظیمات سایت', group: 'تنظیمات و امنیت', icon: Settings },
+  { id: 'password', label: 'رمز عبور', group: 'تنظیمات و امنیت', icon: KeyRound },
+];
+const TAB_GROUPS = ['مدیریت و محتوا', 'تنظیمات و امنیت'];
+
 export default function Dashboard({ content, onContent, notify, onExit }) {
-  const [tab, setTab] = useState('projects');
+  const site = useSiteData();
+  const [tab, setTab] = useState('live');
+  const [navOpen, setNavOpen] = useState(false);
   const [rows, setRows] = useState([]);
-  const [form, setForm] = useState({ title: '', category: 'نئون', image: '', featured: false });
+  const [form, setForm] = useState({ title: '', category: 'نئون', image: '', featured: false, tags: [] });
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   /* ── edit-project modal state ── */
   const [editProject, setEditProject] = useState(null);
-  const [editForm, setEditForm] = useState({ title: '', category: '', image: '', featured: false });
+  const [editForm, setEditForm] = useState({ title: '', category: '', image: '', featured: false, tags: [] });
   const [editFile, setEditFile] = useState(null);
   const [editBusy, setEditBusy] = useState(false);
   /* ────────────────────────────── */
@@ -26,37 +43,58 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
   const [pal, setPal] = useState(content.activePalette || 'ember');
   const [logoFile, setLogoFile] = useState(null);
   const [logoBusy, setLogoBusy] = useState(false);
-  const [aboutForm, setAboutForm] = useState(null);
-  const [aboutFile, setAboutFile] = useState(null);
-  const [aboutBusy, setAboutBusy] = useState(false);
-  const [contactForm, setContactForm] = useState(null);
-  const [contactBusy, setContactBusy] = useState(false);
-  const [footerForm, setFooterForm] = useState(null);
-  const [footerBusy, setFooterBusy] = useState(false);
-  const [heroForm, setHeroForm] = useState(null);
-  const [heroBusy, setHeroBusy] = useState(false);
   const [fontQueue, setFontQueue] = useState([]);
   const [fontBusy, setFontBusy] = useState('');
   const [newCat, setNewCat] = useState('');
+  const [newBizTag, setNewBizTag] = useState('');
   const [editingCat, setEditingCat] = useState(null);
   const [editCatVal, setEditCatVal] = useState('');
 
   const fonts = Array.isArray(content.signFonts) ? content.signFonts : [];
   // Categories come from the database; hardcoded list is only a fallback.
   const catList = Array.isArray(content.categories) && content.categories.length ? content.categories : CATS;
+  const businessTagList = Array.isArray(content.businessTags) && content.businessTags.length ? content.businessTags : DEFAULT_BUSINESS_TAGS;
+
+  const registerBusinessTag = async (tag) => {
+    const clean = String(tag || '').trim().slice(0, 60);
+    if (!clean) return;
+    if (businessTagList.includes(clean)) { notify('این کسب‌وکار وجود دارد'); return; }
+    if (businessTagList.length >= 30) { notify('حداکثر ۳۰ کسب‌وکار'); return; }
+    await onContent({ businessTags: [...businessTagList, clean] });
+    notify('کسب‌وکار اضافه شد');
+  };
+
+  const addBusinessTagFromTab = async (e) => {
+    e.preventDefault();
+    const clean = newBizTag.trim().slice(0, 60);
+    if (!clean) return;
+    await registerBusinessTag(clean);
+    setNewBizTag('');
+  };
+
+  const removeBusinessTag = async (tag) => {
+    if (businessTagList.length <= 1) { notify('حداقل یک تگ کسب‌وکار باید بماند'); return; }
+    await onContent({ businessTags: businessTagList.filter((t) => t !== tag) });
+    notify('تگ کسب‌وکار حذف شد');
+  };
+
+  useEffect(() => {
+    setBrand(content.brandName || '');
+    setSlogan(content.slogan || '');
+    setCopyright(content.copyright || '');
+    setWa(content.whatsapp || '');
+    setPal(content.activePalette || 'ember');
+  }, [content.brandName, content.slogan, content.copyright, content.whatsapp, content.activePalette]);
 
   const load = async () => {
     try {
       const j = await api.projects({ page: 1, limit: 60, sort: 'new' });
       setRows(j.projects || []);
+      site?.projectsHook?.reload?.();
     } catch { notify('خطا در بارگذاری'); }
   };
   useEffect(() => {
     load();
-    api.getAbout().then((j) => { if (j.about) setAboutForm({ ...j.about }); }).catch(() => {});
-    api.getContact().then((j) => { if (j.contact) setContactForm({ ...j.contact }); }).catch(() => {});
-    api.getFooter().then((j) => { if (j.footer) setFooterForm({ ...j.footer }); }).catch(() => {});
-    api.getHero().then((j) => { if (j.hero) setHeroForm({ ...j.hero }); }).catch(() => {});
   }, []);
 
   const uploadThenCreate = async (e) => {
@@ -64,15 +102,15 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
     if (!form.title.trim()) { notify('عنوان لازم است'); return; }
     setBusy(true);
     try {
-      let image = form.image.trim();
+      let image = '';
       if (file) {
         const j = await api.uploadImage(file);
         image = j.url;
       }
-      if (!image) { notify('تصویر لازم است (آپلود یا آدرس)'); setBusy(false); return; }
+      if (!image) { notify('لطفاً یک تصویر انتخاب کنید'); setBusy(false); return; }
       const category = catList.includes(form.category) ? form.category : (catList[0] || 'نئون');
-      await api.createProject({ id: 'p_' + Date.now().toString(36), title: form.title.trim(), category, image, featured: form.featured });
-      setForm({ title: '', category, image: '', featured: false });
+      await api.createProject({ id: 'p_' + Date.now().toString(36), title: form.title.trim(), category, image, featured: form.featured, tags: form.tags });
+      setForm({ title: '', category, image: '', featured: false, tags: [] });
       setFile(null);
       await load();
       notify('ذخیره شد');
@@ -107,6 +145,7 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
       category: p.category || catList[0] || '',
       image: p.image || '',
       featured: !!p.featured,
+      tags: Array.isArray(p.tags) ? p.tags : [],
     });
     setEditFile(null);
     setEditBusy(false);
@@ -136,6 +175,7 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
         category,
         image,
         featured: editForm.featured,
+        tags: editForm.tags,
       });
       cancelEdit();
       await load();
@@ -212,98 +252,6 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
     notify('لوگو حذف شد');
   };
 
-  // About section lives in its dedicated about_content table.
-  const saveAbout = async () => {
-    if (!aboutForm || aboutBusy) return;
-    setAboutBusy(true);
-    try {
-      await api.saveAbout({
-        eyebrow: String(aboutForm.eyebrow || '').slice(0, 255),
-        headline1: String(aboutForm.headline1 || '').slice(0, 255),
-        headline2: String(aboutForm.headline2 || '').slice(0, 255),
-        description: String(aboutForm.description || '').slice(0, 10000),
-        image: aboutForm.image || ''
-      });
-      notify('بخش درباره ما ذخیره شد');
-    } catch { notify('خطا در ذخیره'); }
-    finally { setAboutBusy(false); }
-  };
-
-  const uploadAboutImage = async () => {
-    if (!aboutFile) return;
-    try {
-      const j = await api.uploadImage(aboutFile);
-      setAboutForm((f) => ({ ...(f || {}), image: j.url }));
-      setAboutFile(null);
-      notify('تصویر آپلود شد — برای ثبت نهایی «ذخیره» را بزنید');
-    } catch { notify('خطا در آپلود تصویر'); }
-  };
-
-  // Contact section lives in its dedicated contact_content table.
-  const saveContact = async () => {
-    if (!contactForm || contactBusy) return;
-    setContactBusy(true);
-    try {
-      await api.saveContact({
-        eyebrow: String(contactForm.eyebrow || '').slice(0, 255),
-        headline1: String(contactForm.headline1 || '').slice(0, 255),
-        headline2: String(contactForm.headline2 || '').slice(0, 255),
-        description: String(contactForm.description || '').slice(0, 10000),
-        whatsapp: String(contactForm.whatsapp || '').replace(/\D/g, '').slice(0, 20),
-        instagram: String(contactForm.instagram || '').slice(0, 500)
-      });
-      notify('بخش تماس ذخیره شد');
-    } catch { notify('خطا در ذخیره'); }
-    finally { setContactBusy(false); }
-  };
-
-  // Footer contact block lives in its dedicated footer_content table.
-  const saveFooter = async () => {
-    if (!footerForm || footerBusy) return;
-    setFooterBusy(true);
-    try {
-      const instaLabel = String(footerForm.insta_label || '').slice(0, 120);
-      const instaLink = String(footerForm.insta_link || '').slice(0, 500)
-        || (instaLabel ? 'https://instagram.com/' + instaLabel.replace(/^@/, '') : '');
-      await api.saveFooter({
-        phone: String(footerForm.phone || '').slice(0, 120),
-        phone_link: String(footerForm.phone_link || '').slice(0, 120),
-        insta_label: instaLabel,
-        insta_link: instaLink,
-        address: String(footerForm.address || '').slice(0, 500),
-        map_link: String(footerForm.map_link || '').slice(0, 2000)
-      });
-      notify('فوتر ذخیره شد');
-    } catch (err) {
-      notify(err.code === 'invalid_phone_link' ? 'لینک تلفن معتبر نیست (فقط عدد، مثل 989121234567)' : 'خطا در ذخیره');
-    }
-    finally { setFooterBusy(false); }
-  };
-
-  // Hero section lives in its dedicated hero_content table.
-  const saveHero = async () => {
-    if (!heroForm || heroBusy) return;
-    setHeroBusy(true);
-    try {
-      await api.saveHero({
-        eyebrow: String(heroForm.eyebrow || '').slice(0, 255),
-        headline1: String(heroForm.headline1 || '').slice(0, 255),
-        headline2: String(heroForm.headline2 || '').slice(0, 255),
-        description: String(heroForm.description || '').slice(0, 2000),
-        cta: String(heroForm.cta || '').slice(0, 255),
-        proof_number: String(heroForm.proof_number || '').slice(0, 50),
-        proof_text: String(heroForm.proof_text || '').slice(0, 255),
-        neon_small: String(heroForm.neon_small || '').slice(0, 120),
-        neon_line1: String(heroForm.neon_line1 || '').slice(0, 120),
-        neon_line2: String(heroForm.neon_line2 || '').slice(0, 120),
-        chip1: String(heroForm.chip1 || '').slice(0, 120),
-        chip2: String(heroForm.chip2 || '').slice(0, 120)
-      });
-      notify('بخش هیرو ذخیره شد');
-    } catch { notify('خطا در ذخیره'); }
-    finally { setHeroBusy(false); }
-  };
-
   const uploadFonts = async () => {
     if (!fontQueue.length || fontBusy) return;
     setFontBusy('شروع آپلود…');
@@ -351,27 +299,103 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
     } catch { notify('رمز فعلی اشتباه است'); }
   };
 
+  const activeTab = ADMIN_TABS.find((t) => t.id === tab) || ADMIN_TABS[0];
+  const ActiveIcon = activeTab.icon;
+
   return (
     <section className="wrap page">
-      <div className="flex flex-wrap items-center gap-2 mb-4">
-        {[['projects', 'نمونه‌کارها'], ['hero', 'هیرو'], ['cats', 'دسته‌بندی‌ها'], ['about', 'درباره ما'], ['contact', 'تماس'], ['footer', 'فوتر'], ['fonts', 'فونت‌ها'], ['settings', 'تنظیمات سایت'], ['password', 'رمز عبور']].map(([k, label]) => (
-          <button key={k} onClick={() => setTab(k)} className={'chip' + (tab === k ? ' on' : '')}>{label}</button>
+      {/* Mobile: compact single-row section picker + expandable grouped menu */}
+      <div className="md:hidden card p-2 mb-4">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setNavOpen((o) => !o)}
+            aria-expanded={navOpen}
+            aria-controls="admin-mobile-nav"
+            className="flex-1 min-w-0 min-h-[42px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--bg)] text-sm font-bold"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <ActiveIcon size={17} className="shrink-0 text-[var(--acc)]" />
+              <span className="truncate">{activeTab.label}</span>
+              <span className="text-[11px] font-normal mut truncate hidden min-[380px]:inline">· {activeTab.group}</span>
+            </span>
+            <ChevronDown size={17} className={'shrink-0 mut transition-transform duration-200 ' + (navOpen ? 'rotate-180' : '')} />
+          </button>
+          <button
+            type="button"
+            className="btn-ghost !min-h-[42px] !py-2 !px-3 text-xs shrink-0"
+            onClick={onExit}
+            aria-label="خروج از مدیریت"
+          >
+            <LogOut size={15} />
+            <span>خروج</span>
+          </button>
+        </div>
+
+        {navOpen && (
+          <nav id="admin-mobile-nav" aria-label="بخش‌های پنل مدیریت" className="border-t border-[var(--line)] mt-2.5 pt-3 grid gap-3">
+            {TAB_GROUPS.map((group) => (
+              <div key={group}>
+                <div className="text-[11px] font-semibold mut px-1 mb-1.5">{group}</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ADMIN_TABS.filter((t) => t.group === group).map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => { setTab(id); setNavOpen(false); }}
+                      className={'chip !rounded-xl !justify-start !w-full !px-3 !py-2 gap-2 text-xs' + (tab === id ? ' on' : '')}
+                    >
+                      <Icon size={15} className="shrink-0" />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </nav>
+        )}
+      </div>
+
+      {/* Desktop: inline horizontal tab strip */}
+      <div className="hidden md:flex flex-wrap items-center gap-2 mb-4">
+        {ADMIN_TABS.map(({ id, label }) => (
+          <button key={id} type="button" onClick={() => setTab(id)} className={'chip' + (tab === id ? ' on' : '')}>{label}</button>
         ))}
         <span className="grow" />
-        <button className="btn-ghost" onClick={onExit}>خروج از مدیریت</button>
+        <button type="button" className="btn-ghost" onClick={onExit}>خروج از مدیریت</button>
       </div>
+
+      {tab === 'live' && <LiveEditor />}
 
       {tab === 'projects' && (
         <>
-          <form onSubmit={uploadThenCreate} className="card card-pad grid md:grid-cols-5 gap-2 mb-4">
-            <input className="inp md:col-span-2" placeholder="عنوان نمونه‌کار" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-            <select className="sel" value={catList.includes(form.category) ? form.category : (catList[0] || '')} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-              {catList.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <input className="inp" placeholder="آدرس تصویر (اختیاری اگر آپلود می‌کنید)" value={form.image} onChange={(e) => setForm({ ...form, image: e.target.value })} dir="ltr" />
-            <FileField accept="image/jpeg,image/png,image/webp,image/gif,image/avif" value={file} onChange={setFile} />
-            <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={form.featured} onChange={(e) => setForm({ ...form, featured: e.target.checked })} /> منتخب</label>
-            <button className="btn-acc md:col-span-5" disabled={busy}>{busy ? 'در حال ذخیره…' : 'افزودن نمونه‌کار'}</button>
+          <form onSubmit={uploadThenCreate} className="card card-pad grid gap-3 mb-4">
+            <div className="grid md:grid-cols-12 gap-2.5 items-center">
+              <input className="inp md:col-span-4 min-h-[46px]" placeholder="عنوان نمونه‌کار" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+              <select className="sel md:col-span-2 min-h-[46px]" value={catList.includes(form.category) ? form.category : (catList[0] || '')} onChange={(e) => setForm({ ...form, category: e.target.value })} aria-label="نوع تابلو">
+                {catList.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <div className="md:col-span-3">
+                <TagPicker
+                  floating
+                  options={businessTagList}
+                  value={form.tags}
+                  onChange={(tags) => setForm({ ...form, tags })}
+                  onAddOption={registerBusinessTag}
+                  onDeleteOption={removeBusinessTag}
+                />
+              </div>
+              <div className="md:col-span-3 min-h-[46px] flex items-center">
+                <FileField accept="image/jpeg,image/png,image/webp,image/gif,image/avif" value={file} onChange={setFile} />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="text-sm flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={form.featured} onChange={(e) => setForm({ ...form, featured: e.target.checked })} />
+                منتخب
+              </label>
+              <button className="btn-acc grow sm:grow-0 sm:min-w-[200px]" disabled={busy}>{busy ? 'در حال ذخیره…' : 'افزودن نمونه‌کار'}</button>
+            </div>
           </form>
           <div className="grid-gal">
             {rows.map((p) => (
@@ -386,6 +410,15 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
                     </select>
                     <span className="mut text-xs shrink-0">❤️ {p.likes}</span>
                   </div>
+                  {Array.isArray(p.tags) && p.tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {p.tags.map((tItem) => (
+                        <span key={tItem} className="text-[11px] px-2 py-0.5 rounded-full border mut" style={{ borderColor: 'var(--line)' }}>
+                          {tItem}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex gap-2">
                     <button className="btn-ghost !py-1 !px-2 text-xs" onClick={() => openEdit(p)}>✏️ ویرایش</button>
                     <button className="btn-ghost !py-1 !px-2 text-xs" onClick={() => toggleFeat(p)}>{p.featured ? 'حذف از منتخب' : 'منتخب کن'}</button>
@@ -442,6 +475,17 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
                   </div>
                 </div>
 
+                {/* Business/Industry Tags */}
+                <div className="pt-1 border-t border-[var(--line)]">
+                  <TagPicker
+                    options={businessTagList}
+                    value={editForm.tags}
+                    onChange={(tags) => setEditForm({ ...editForm, tags })}
+                    onAddOption={registerBusinessTag}
+                    onDeleteOption={removeBusinessTag}
+                  />
+                </div>
+
                 {/* Featured toggle */}
                 <label className="text-sm flex items-center gap-2">
                   <input type="checkbox" checked={editForm.featured} onChange={(e) => setEditForm({ ...editForm, featured: e.target.checked })} />
@@ -459,32 +503,6 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
             </div>
           )}
         </>
-      )}
-
-      {tab === 'hero' && (
-        <div className="card card-pad grid gap-3 max-w-xl">
-          <h3 className="font-extrabold">بخش «هیرو» <span className="mut font-normal text-sm">(جدول اختصاصی hero_content)</span></h3>
-          {!heroForm ? <p className="mut text-sm">در حال بارگذاری…</p> : (
-            <>
-              <label className="text-sm">عنوان کوچک<input className="inp mt-1" value={heroForm.eyebrow || ''} onChange={(e) => setHeroForm({ ...heroForm, eyebrow: e.target.value })} /></label>
-              <label className="text-sm">تیتر (خط اول)<input className="inp mt-1" value={heroForm.headline1 || ''} onChange={(e) => setHeroForm({ ...heroForm, headline1: e.target.value })} /></label>
-              <label className="text-sm">تیتر (خط دوم)<input className="inp mt-1" value={heroForm.headline2 || ''} onChange={(e) => setHeroForm({ ...heroForm, headline2: e.target.value })} /></label>
-              <label className="text-sm">توضیحات<textarea className="inp mt-1" rows={3} value={heroForm.description || ''} onChange={(e) => setHeroForm({ ...heroForm, description: e.target.value })} /></label>
-              <label className="text-sm">متن دکمه<input className="inp mt-1" value={heroForm.cta || ''} onChange={(e) => setHeroForm({ ...heroForm, cta: e.target.value })} /></label>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="text-sm">عدد اثبات<input className="inp mt-1" value={heroForm.proof_number || ''} onChange={(e) => setHeroForm({ ...heroForm, proof_number: e.target.value })} /></label>
-                <label className="text-sm">متن اثبات<input className="inp mt-1" value={heroForm.proof_text || ''} onChange={(e) => setHeroForm({ ...heroForm, proof_text: e.target.value })} /></label>
-              </div>
-              <h4 className="font-bold text-sm mt-1">باکس نئون</h4>
-              <label className="text-sm">متن کوچک بالا<input className="inp mt-1" value={heroForm.neon_small || ''} onChange={(e) => setHeroForm({ ...heroForm, neon_small: e.target.value })} dir="ltr" /></label>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="text-sm">خط اول<input className="inp mt-1" value={heroForm.neon_line1 || ''} onChange={(e) => setHeroForm({ ...heroForm, neon_line1: e.target.value })} dir="ltr" /></label>
-                <label className="text-sm">خط دوم<input className="inp mt-1" value={heroForm.neon_line2 || ''} onChange={(e) => setHeroForm({ ...heroForm, neon_line2: e.target.value })} /></label>
-              </div>
-              <button className="btn-acc" disabled={heroBusy} onClick={saveHero}>{heroBusy ? '…' : 'ذخیره هیرو'}</button>
-            </>
-          )}
-        </div>
       )}
 
       {tab === 'cats' && (
@@ -517,68 +535,30 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
             })}
           </div>
           <p className="mut text-xs leading-6 mt-3">ویرایش نام، همه پروژه‌های آن دسته را هم منتقل می‌کند. حذف فقط وقتی ممکن است که هیچ پروژه‌ای در آن دسته نباشد.</p>
+
+          <div className="mt-6 pt-5 border-t border-[var(--line)]">
+            <h3 className="font-extrabold mb-3 text-sm">تگ‌های کسب‌وکار (فیلتر گالری)</h3>
+            <form onSubmit={addBusinessTagFromTab} className="card card-pad mb-3 flex gap-2">
+              <input className="inp" placeholder="نام کسب‌وکار جدید (مثلاً گل‌فروشی)" value={newBizTag} onChange={(e) => setNewBizTag(e.target.value)} maxLength={60} />
+              <button className="btn-acc shrink-0" type="submit">افزودن</button>
+            </form>
+            <div className="flex flex-wrap gap-2">
+              {businessTagList.map((tItem) => (
+                <div key={tItem} className="chip gap-2 text-xs">
+                  <span>{tItem}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeBusinessTag(tItem)}
+                    className="mut hover:text-[var(--ink)] font-bold"
+                    aria-label={'حذف ' + tItem}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
         </>
-      )}
-
-      {tab === 'about' && (
-        <div className="card card-pad grid gap-3 max-w-xl">
-          <h3 className="font-extrabold">بخش «درباره ما» <span className="mut font-normal text-sm">(جدول اختصاصی about_content)</span></h3>
-          {!aboutForm ? <p className="mut text-sm">در حال بارگذاری…</p> : (
-            <>
-              <label className="text-sm">عنوان کوچک<input className="inp mt-1" value={aboutForm.eyebrow || ''} onChange={(e) => setAboutForm({ ...aboutForm, eyebrow: e.target.value })} /></label>
-              <label className="text-sm">تیتر (خط اول)<input className="inp mt-1" value={aboutForm.headline1 || ''} onChange={(e) => setAboutForm({ ...aboutForm, headline1: e.target.value })} /></label>
-              <label className="text-sm">تیتر (خط دوم)<input className="inp mt-1" value={aboutForm.headline2 || ''} onChange={(e) => setAboutForm({ ...aboutForm, headline2: e.target.value })} /></label>
-              <label className="text-sm">توضیحات<textarea className="inp mt-1" rows={4} value={aboutForm.description || ''} onChange={(e) => setAboutForm({ ...aboutForm, description: e.target.value })} /></label>
-              <div className="text-sm">تصویر
-            <div className="flex flex-wrap items-center gap-3 mt-2">
-                  {aboutForm.image
-                    ? <img src={aboutForm.image} alt="تصویر درباره ما" className="h-20 w-auto max-w-[220px] object-contain rounded-lg border" style={{ borderColor: 'var(--line)' }} />
-                    : <span className="mut text-xs">بدون تصویر</span>}
-                  <FileField accept="image/jpeg,image/png,image/webp,image/gif,image/avif" value={aboutFile} onChange={setAboutFile} />
-                </div>
-                <div className="flex gap-2 mt-2">
-                  <button className="btn-ghost !min-h-0 !py-2 !px-4 text-sm" disabled={!aboutFile} onClick={uploadAboutImage}>آپلود تصویر</button>
-                  {aboutForm.image && <button className="btn-ghost !min-h-0 !py-2 !px-4 text-sm" onClick={() => setAboutForm({ ...aboutForm, image: '' })}>حذف تصویر</button>}
-                </div>
-              </div>
-              <button className="btn-acc" disabled={aboutBusy} onClick={saveAbout}>{aboutBusy ? '…' : 'ذخیره درباره ما'}</button>
-            </>
-          )}
-        </div>
-      )}
-
-      {tab === 'contact' && (
-        <div className="card card-pad grid gap-3 max-w-xl">
-          <h3 className="font-extrabold">بخش «تماس» <span className="mut font-normal text-sm">(جدول اختصاصی contact_content)</span></h3>
-          {!contactForm ? <p className="mut text-sm">در حال بارگذاری…</p> : (
-            <>
-              <label className="text-sm">عنوان کوچک<input className="inp mt-1" value={contactForm.eyebrow || ''} onChange={(e) => setContactForm({ ...contactForm, eyebrow: e.target.value })} /></label>
-              <label className="text-sm">تیتر (خط اول)<input className="inp mt-1" value={contactForm.headline1 || ''} onChange={(e) => setContactForm({ ...contactForm, headline1: e.target.value })} /></label>
-              <label className="text-sm">تیتر (خط دوم)<input className="inp mt-1" value={contactForm.headline2 || ''} onChange={(e) => setContactForm({ ...contactForm, headline2: e.target.value })} /></label>
-              <label className="text-sm">توضیحات<textarea className="inp mt-1" rows={3} value={contactForm.description || ''} onChange={(e) => setContactForm({ ...contactForm, description: e.target.value })} /></label>
-              <label className="text-sm">واتساپ (فقط عدد)<input className="inp mt-1" value={contactForm.whatsapp || ''} onChange={(e) => setContactForm({ ...contactForm, whatsapp: e.target.value })} dir="ltr" /></label>
-              <label className="text-sm">اینستاگرام (آدرس کامل)<input className="inp mt-1" value={contactForm.instagram || ''} onChange={(e) => setContactForm({ ...contactForm, instagram: e.target.value })} dir="ltr" placeholder="https://instagram.com/..." /></label>
-              <button className="btn-acc" disabled={contactBusy} onClick={saveContact}>{contactBusy ? '…' : 'ذخیره تماس'}</button>
-            </>
-          )}
-        </div>
-      )}
-
-      {tab === 'footer' && (
-        <div className="card card-pad grid gap-3 max-w-xl">
-          <h3 className="font-extrabold">بلوک تماس فوتر <span className="mut font-normal text-sm">(جدول اختصاصی footer_content)</span></h3>
-          {!footerForm ? <p className="mut text-sm">در حال بارگذاری…</p> : (
-            <>
-              <label className="text-sm">شماره تماس (نمایشی)<input className="inp mt-1" value={footerForm.phone || ''} onChange={(e) => setFooterForm({ ...footerForm, phone: e.target.value })} placeholder="۰۲۱-۱۲۳۴۵۶۷۸" /></label>
-              <label className="text-sm">لینک تماس (فقط عدد، مثل 989121234567 — خودکار tel: می‌شود)<input className="inp mt-1" value={footerForm.phone_link || ''} onChange={(e) => setFooterForm({ ...footerForm, phone_link: e.target.value })} dir="ltr" /></label>
-              <label className="text-sm">اینستاگرام (نمایشی)<input className="inp mt-1" value={footerForm.insta_label || ''} onChange={(e) => setFooterForm({ ...footerForm, insta_label: e.target.value })} dir="ltr" placeholder="@maleki.sign" /></label>
-              <label className="text-sm">لینک اینستاگرام (آدرس کامل)<input className="inp mt-1" value={footerForm.insta_link || ''} onChange={(e) => setFooterForm({ ...footerForm, insta_link: e.target.value })} dir="ltr" placeholder="https://instagram.com/..." /></label>
-              <label className="text-sm">آدرس مغازه<textarea className="inp mt-1" rows={2} value={footerForm.address || ''} onChange={(e) => setFooterForm({ ...footerForm, address: e.target.value })} /></label>
-              <label className="text-sm">لینک نقشه (اختیاری)<input className="inp mt-1" value={footerForm.map_link || ''} onChange={(e) => setFooterForm({ ...footerForm, map_link: e.target.value })} dir="ltr" placeholder="https://maps.google.com/..." /></label>
-              <button className="btn-acc" disabled={footerBusy} onClick={saveFooter}>{footerBusy ? '…' : 'ذخیره فوتر'}</button>
-            </>
-          )}
-        </div>
       )}
 
       {tab === 'fonts' && (

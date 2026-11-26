@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSiteData } from '../context/SiteDataContext';
 import { api } from '../lib/api';
 
 export const DEFAULT_HERO = {
@@ -16,13 +17,15 @@ export const DEFAULT_HERO = {
   chip2: 'تا اجرا'
 };
 
-// Hero reads its dedicated table (GET /api/hero) — independent of site_content.
+// Hero reads its dedicated table (GET /api/hero) — shared via SiteDataContext when available.
 export function useHero() {
+  const ctx = useSiteData();
   const [hero, setHero] = useState(DEFAULT_HERO);
   useEffect(() => {
+    if (ctx) return;
     api.getHero()
       .then((j) => { if (j.hero) setHero({ ...DEFAULT_HERO, ...j.hero }); })
       .catch(() => {});
-  }, []);
-  return { hero };
+  }, [ctx]);
+  return { hero: ctx ? ctx.hero : hero };
 }

@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 
+export const DEFAULT_BUSINESS_TAGS = [
+  'پوشاک و مزون',
+  'کافه و رستوران',
+  'آرایشگاه و زیبایی',
+  'طلا و جواهر',
+  'داروخانه و کلینیک',
+  'سوپرمارکت و هایپرمارکت',
+  'موبایل و دیجیتال',
+  'املاک و دفاتر',
+  'باشگاه و ورزشی',
+  'شیرینی و قنادی',
+];
+
 export const DEFAULT_CONTENT = {
   brandName: 'تابلوسازی ملکی',
   slogan: 'تابلوی شما، امضای ما',
@@ -10,12 +23,13 @@ export const DEFAULT_CONTENT = {
   heroCta: 'شروع یک همکاری',
   headerCta: 'مشاوره رایگان',
   whatsapp: '989121234567',
-  activePalette: 'ember'
+  activePalette: 'ember',
+  businessTags: DEFAULT_BUSINESS_TAGS,
 };
 
 function parseContent(raw) {
   const out = { ...DEFAULT_CONTENT };
-  const jsonKeys = ['navItems', 'contactMethods', 'categories', 'signFonts', 'aboutValues', 'heroProofAvatars'];
+  const jsonKeys = ['navItems', 'contactMethods', 'categories', 'businessTags', 'signFonts', 'aboutValues', 'heroProofAvatars', 'siteTexts'];
   for (const [k, v] of Object.entries(raw || {})) {
     if (jsonKeys.includes(k) && typeof v === 'string') {
       try { out[k] = JSON.parse(v); } catch { out[k] = v; }
@@ -24,6 +38,8 @@ function parseContent(raw) {
     }
   }
   if (!Array.isArray(out.categories)) out.categories = ['نئون', 'سردر فروشگاه', 'حروف برجسته', 'بیلبورد'];
+  if (!Array.isArray(out.businessTags) || !out.businessTags.length) out.businessTags = DEFAULT_BUSINESS_TAGS;
+  if (!out.siteTexts || typeof out.siteTexts !== 'object' || Array.isArray(out.siteTexts)) out.siteTexts = {};
   return out;
 }
 
@@ -37,7 +53,11 @@ export function useContent() {
 
   const save = useCallback(async (patch) => {
     await api.saveContent(patch);
-    setContent((c) => ({ ...c, ...patch }));
+    setContent((c) => ({
+      ...c,
+      ...patch,
+      ...(patch.siteTexts ? { siteTexts: { ...(c.siteTexts || {}), ...patch.siteTexts } } : {}),
+    }));
   }, []);
 
   return { content, setContent, save, loading };

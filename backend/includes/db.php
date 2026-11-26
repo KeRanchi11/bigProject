@@ -52,6 +52,7 @@ function db_init_tables(): void {
   migrate_contact_once();
   migrate_hero_once();
   migrate_footer_once();
+  migrate_likes_ip_once();
 }
 
 // One-time, non-destructive: copy About texts into the dedicated table on first run.
@@ -132,6 +133,17 @@ function migrate_footer_once(): void {
   $db->exec("INSERT INTO footer_content (id, phone, phone_link, insta_label, insta_link, address, map_link) VALUES (1, '', '', '', '', '', '')");
 }
 
+// One-time, non-destructive: add ip_address column to project_likes if missing (cross-device like sync).
+function migrate_likes_ip_once(): void {
+  try {
+    $db = pdo();
+    $cols = $db->query("SHOW COLUMNS FROM project_likes LIKE 'ip_address'")->fetchAll();
+    if (empty($cols)) {
+      $db->exec("ALTER TABLE project_likes ADD COLUMN ip_address VARCHAR(45) NULL DEFAULT '' AFTER visitor_id, ADD INDEX idx_ip (ip_address)");
+    }
+  } catch (Throwable $e) {}
+}
+
 function inline_schema(): string {
   return <<<SQL
 CREATE TABLE IF NOT EXISTS admins (
@@ -162,9 +174,11 @@ CREATE TABLE IF NOT EXISTS projects (
 CREATE TABLE IF NOT EXISTS project_likes (
   project_id VARCHAR(64) NOT NULL,
   visitor_id VARCHAR(64) NOT NULL,
+  ip_address VARCHAR(45) NULL DEFAULT '',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (project_id, visitor_id),
   INDEX idx_visitor (visitor_id),
+  INDEX idx_ip (ip_address),
   CONSTRAINT fk_likes_project FOREIGN KEY (project_id)
     REFERENCES projects (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

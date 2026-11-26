@@ -1,15 +1,27 @@
+import { Link2 } from 'lucide-react';
 import { useState } from 'react';
+import { useLiveEdit, useSiteData } from '../context/SiteDataContext';
 import { useContact } from '../hooks/useContact';
+import EditableText, { EditSafe } from './ui/EditableText';
 
 export default function Contact({ notify }) {
   const { contact } = useContact();
+  const { editMode } = useLiveEdit();
+  const site = useSiteData();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [msg, setMsg] = useState('');
+  const [showLinks, setShowLinks] = useState(false);
   const wa = contact.whatsapp || '989121234567';
+  const save = (k) => (v) => site?.saveContactPatch({ [k]: v });
+
+  const namePh = site ? site.t('contact.namePlaceholder', 'نام شما') : 'نام شما';
+  const phonePh = site ? site.t('contact.phonePlaceholder', 'شماره تماس (مثل 09120000000)') : 'شماره تماس (مثل 09120000000)';
+  const msgPh = site ? site.t('contact.msgPlaceholder', 'درباره تابلو چه چیزی در ذهن دارید؟ ابعاد، متن، رنگ…') : 'درباره تابلو چه چیزی در ذهن دارید؟ ابعاد، متن، رنگ…';
 
   const submit = (e) => {
     e.preventDefault();
+    if (editMode) return;
     if (!name.trim() || !phone.trim()) { notify('نام و شماره تماس لازم است'); return; }
     const text = 'سلام، من ' + name + ' هستم (' + phone + '). ' + msg;
     window.open('https://wa.me/' + wa + '?text=' + encodeURIComponent(text), '_blank');
@@ -20,24 +32,103 @@ export default function Contact({ notify }) {
     <section id="contact">
       <div className="card pad-lg grid md:grid-cols-2 gap-5 md:gap-6">
         <div>
-          <p className="mut text-sm mb-1">{contact.eyebrow || 'وقتشه بدرخشید'}</p>
+          <p className="mut text-sm mb-1">
+            <EditableText value={contact.eyebrow} fallback="وقتشه بدرخشید" placeholder="عنوان کوچک" onSave={save('eyebrow')} />
+          </p>
           <h2 className="text-3xl font-black leading-[1.6] mb-2">
-            {contact.headline1 || 'برای دیده شدن'}
+            <EditableText value={contact.headline1} fallback="برای دیده شدن" placeholder="تیتر خط اول" onSave={save('headline1')} />
             <br />
-            <span style={{ color: 'var(--acc)' }}>{contact.headline2 || 'آماده‌ید؟'}</span>
+            <EditableText value={contact.headline2} fallback="آماده‌ید؟" placeholder="تیتر خط دوم" onSave={save('headline2')} style={{ color: 'var(--acc)' }} />
           </h2>
-          <p className="mut leading-7 mb-4">{contact.description}</p>
+          <p className="mut leading-7 mb-4">
+            <EditableText value={contact.description} placeholder="توضیحات بخش تماس" multiline onSave={save('description')} />
+          </p>
           <div className="flex flex-wrap gap-2 text-sm">
-            <a className="btn-acc" target="_blank" rel="noreferrer" href={'https://wa.me/' + wa}>گفت‌وگو در واتساپ</a>
-            {contact.instagram && <a className="btn-ghost" target="_blank" rel="noreferrer" href={contact.instagram}>اینستاگرام</a>}
+            <EditSafe
+              as="a"
+              className="btn-acc"
+              target="_blank"
+              rel="noreferrer"
+              href={'https://wa.me/' + wa}
+            >
+              <EditableText textKey="contact.whatsappBtn" fallback="گفت‌وگو در واتساپ" />
+            </EditSafe>
+            {(contact.instagram || editMode) && (
+              <EditSafe
+                as="a"
+                className="btn-ghost"
+                target="_blank"
+                rel="noreferrer"
+                href={contact.instagram || '#'}
+              >
+                <EditableText textKey="contact.instagramBtn" fallback="اینستاگرام" />
+              </EditSafe>
+            )}
           </div>
+          {editMode && (
+            <div className="mt-3">
+              <button type="button" onClick={() => setShowLinks((s) => !s)} className="text-xs mut hover:text-[var(--ink)] inline-flex items-center gap-1">
+                <Link2 size={13} />
+                <span>{showLinks ? 'بستن لینک‌های تماس' : 'ویرایش شماره واتساپ و لینک اینستاگرام'}</span>
+              </button>
+              {showLinks && (
+                <div className="mt-2 p-2.5 rounded-xl border border-[var(--line)] grid gap-2 text-xs bg-[var(--bg)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="mut shrink-0">واتساپ:</span>
+                    <EditableText
+                      value={contact.whatsapp}
+                      placeholder="989121234567"
+                      onSave={(v) => save('whatsapp')(v.replace(/\D/g, ''))}
+                      className="px-1.5 py-0.5"
+                      style={{ direction: 'ltr' }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="mut shrink-0">اینستاگرام:</span>
+                    <EditableText
+                      value={contact.instagram}
+                      placeholder="https://instagram.com/..."
+                      onSave={save('instagram')}
+                      className="px-1.5 py-0.5 truncate max-w-[220px]"
+                      style={{ direction: 'ltr' }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
         <form onSubmit={submit} className="grid gap-3">
-          <input className="inp" placeholder="نام شما" value={name} onChange={(e) => setName(e.target.value)} />
-          <input className="inp" placeholder="شماره تماس (مثل 09120000000)" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-          <textarea className="inp" rows={4} placeholder="درباره تابلو چه چیزی در ذهن دارید؟ ابعاد، متن، رنگ…" value={msg} onChange={(e) => setMsg(e.target.value)} />
-          <button className="btn-acc" type="submit">ارسال درخواست مشاوره</button>
-          <p className="mut text-xs leading-6">با ارسال فرم، مستقیم به واتساپ مجموعه وصل می‌شوید. بدون اسپم.</p>
+          <div>
+            {editMode && (
+              <div className="text-[11px] mut mb-1">
+                متن راهنما: <EditableText textKey="contact.namePlaceholder" fallback="نام شما" />
+              </div>
+            )}
+            <input className="inp" placeholder={namePh} value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div>
+            {editMode && (
+              <div className="text-[11px] mut mb-1">
+                متن راهنما: <EditableText textKey="contact.phonePlaceholder" fallback="شماره تماس (مثل 09120000000)" />
+              </div>
+            )}
+            <input className="inp" placeholder={phonePh} inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          </div>
+          <div>
+            {editMode && (
+              <div className="text-[11px] mut mb-1">
+                متن راهنما: <EditableText textKey="contact.msgPlaceholder" fallback="درباره تابلو چه چیزی در ذهن دارید؟ ابعاد، متن، رنگ…" />
+              </div>
+            )}
+            <textarea className="inp" rows={4} placeholder={msgPh} value={msg} onChange={(e) => setMsg(e.target.value)} />
+          </div>
+          <EditSafe className="btn-acc" type="submit">
+            <EditableText textKey="contact.submitBtn" fallback="ارسال درخواست مشاوره" />
+          </EditSafe>
+          <p className="mut text-xs leading-6">
+            <EditableText textKey="contact.note" fallback="با ارسال فرم، مستقیم به واتساپ مجموعه وصل می‌شوید. بدون اسپم." />
+          </p>
         </form>
       </div>
     </section>

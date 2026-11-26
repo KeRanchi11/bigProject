@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSiteData } from '../context/SiteDataContext';
 import { api } from '../lib/api';
 
 export const DEFAULT_CONTACT = {
@@ -10,13 +11,15 @@ export const DEFAULT_CONTACT = {
   instagram: ''
 };
 
-// Contact reads its dedicated table (GET /api/contact) — independent of site_content.
+// Contact reads its dedicated table (GET /api/contact) — shared via SiteDataContext when available.
 export function useContact() {
+  const ctx = useSiteData();
   const [contact, setContact] = useState(DEFAULT_CONTACT);
   useEffect(() => {
+    if (ctx) return;
     api.getContact()
       .then((j) => { if (j.contact) setContact({ ...DEFAULT_CONTACT, ...j.contact }); })
       .catch(() => {});
-  }, []);
-  return { contact };
+  }, [ctx]);
+  return { contact: ctx ? ctx.contact : contact };
 }

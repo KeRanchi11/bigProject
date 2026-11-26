@@ -1,11 +1,27 @@
-import { Heart, Search } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Check, ChevronDown, Heart, Search, Store } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useLiveEdit, useSiteData } from '../context/SiteDataContext';
+import { DEFAULT_BUSINESS_TAGS } from '../hooks/useContent';
 import { faNum } from '../lib/pricing';
+import EditableText, { EditSafe } from './ui/EditableText';
 
 export default function Gallery({ hook, likes, onOpen, notify, categories }) {
-  const { projects, total, page, setPage, limit, category, setCategory, sort, setSort, q, setQ, loading } = hook;
+  const { projects, total, page, setPage, limit, category, setCategory, tag, setTag, sort, setSort, q, setQ, loading } = hook;
   const [box, setBox] = useState(q);
+  const [bizOpen, setBizOpen] = useState(false);
+  const bizRef = useRef(null);
+  const { editMode } = useLiveEdit();
+  const site = useSiteData();
+  const allLabel = site ? site.t('gallery.allCategory', 'همه') : 'همه';
+  const allBusinessLabel = site ? site.t('gallery.allBusiness', 'همه کسب‌وکارها') : 'همه کسب‌وکارها';
+  const searchPh = site ? site.t('gallery.searchPlaceholder', 'جست‌وجو در نمونه‌کارها…') : 'جست‌وجو در نمونه‌کارها…';
+  const sortNewLabel = site ? site.t('gallery.sortNew', 'جدیدترین') : 'جدیدترین';
+  const sortPopularLabel = site ? site.t('gallery.sortPopular', 'پرطرفدارترین') : 'پرطرفدارترین';
   const cats = ['همه', ...((categories || []).filter((c) => typeof c === 'string' && c))];
+  const savedBusinessTags = Array.isArray(site?.content?.businessTags) && site.content.businessTags.length
+    ? site.content.businessTags
+    : DEFAULT_BUSINESS_TAGS;
+  const businessOptions = savedBusinessTags.filter((t) => typeof t === 'string' && t && t !== 'همه');
 
   // debounce search -> server-side query (old version filtered huge list in memory)
   useEffect(() => {
@@ -13,29 +29,123 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
     return () => clearTimeout(t);
   }, [box, setQ, setPage]);
 
+  useEffect(() => {
+    if (!bizOpen) return;
+    const onDoc = (e) => {
+      if (bizRef.current && !bizRef.current.contains(e.target)) setBizOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setBizOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [bizOpen]);
+
   const pages = Math.max(1, Math.ceil(total / limit));
 
   return (
     <section id="gallery" className="stack-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative grow min-w-[220px]">
-          <input className="inp !pr-10" placeholder="جست‌وجو در نمونه‌کارها…" value={box} onChange={(e) => setBox(e.target.value)} />
+        <div className="relative grow min-w-[200px]">
+          <input className="inp !pr-10" placeholder={searchPh} value={box} onChange={(e) => setBox(e.target.value)} />
           <Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 mut" />
         </div>
+
+        {/* Single Business Type dropdown filter */}
+        <div className="relative" ref={bizRef}>
+          <EditSafe
+            type="button"
+            onClick={() => setBizOpen((o) => !o)}
+            aria-expanded={bizOpen}
+            aria-haspopup="listbox"
+            className="btn-ghost !min-h-[44px] !py-2 !px-3.5 text-sm whitespace-nowrap"
+            style={tag !== 'همه' ? { borderColor: 'var(--acc)', background: 'color-mix(in srgb, var(--acc) 10%, transparent)' } : undefined}
+          >
+            <Store size={16} style={{ color: 'var(--acc)' }} />
+            {tag === 'همه'
+              ? <EditableText textKey="gallery.businessFilterLabel" fallback="نوع کسب‌وکار" />
+              : <span>{tag}</span>}
+            <ChevronDown size={15} className={'mut transition-transform duration-200 ' + (bizOpen ? 'rotate-180' : '')} />
+          </EditSafe>
+
+          {bizOpen && (
+            <div
+              role="listbox"
+              aria-label="انتخاب نوع کسب‌وکار"
+              className="absolute top-full mt-1.5 right-0 z-30 w-60 max-w-[calc(100vw-2rem)] card p-1.5 shadow-xl max-h-72 overflow-y-auto grid gap-0.5"
+              style={{ borderColor: 'color-mix(in srgb, var(--acc) 40%, var(--line))' }}
+            >
+              <button
+                type="button"
+                role="option"
+                aria-selected={tag === 'همه'}
+                onClick={() => { setTag('همه'); setPage(1); setBizOpen(false); }}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs text-right transition-colors"
+                style={tag === 'همه' ? { background: 'color-mix(in srgb, var(--acc) 16%, transparent)', fontWeight: 700 } : undefined}
+              >
+                <span>{allBusinessLabel}</span>
+                {tag === 'همه' && <Check size={14} style={{ color: 'var(--acc)' }} />}
+              </button>
+              <div className="border-t my-1" style={{ borderColor: 'var(--line)' }} />
+              {businessOptions.map((b) => {
+                const active = tag === b;
+                return (
+                  <button
+                    key={b}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    onClick={() => { setTag(b); setPage(1); setBizOpen(false); }}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs text-right transition-colors"
+                    style={active ? { background: 'color-mix(in srgb, var(--acc) 16%, transparent)', fontWeight: 700 } : undefined}
+                  >
+                    <span className="truncate">{b}</span>
+                    {active && <Check size={14} className="shrink-0" style={{ color: 'var(--acc)' }} />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         <select className="sel !w-auto" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }}>
-          <option value="new">جدیدترین</option>
-          <option value="popular">پرطرفدارترین</option>
+          <option value="new">{sortNewLabel}</option>
+          <option value="popular">{sortPopularLabel}</option>
         </select>
       </div>
+      {editMode && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] mut">
+          <span>متن جست‌وجو: <EditableText textKey="gallery.searchPlaceholder" fallback="جست‌وجو در نمونه‌کارها…" /></span>
+          <span>گزینه همه کسب‌وکارها: <EditableText textKey="gallery.allBusiness" fallback="همه کسب‌وکارها" /></span>
+          <span>مرتب‌سازی ۱: <EditableText textKey="gallery.sortNew" fallback="جدیدترین" /></span>
+          <span>مرتب‌سازی ۲: <EditableText textKey="gallery.sortPopular" fallback="پرطرفدارترین" /></span>
+        </div>
+      )}
       <div className="flex gap-2 overflow-x-auto pb-2">
         {cats.map((c) => (
-          <button key={c} onClick={() => { setCategory(c); setPage(1); }} className={'chip' + (category === c ? ' on' : '')}>{c}</button>
+          c === 'همه'
+            ? (
+              <EditSafe key={c} type="button" onClick={() => { setCategory(c); setPage(1); }} className={'chip' + (category === c ? ' on' : '')}>
+                <EditableText textKey="gallery.allCategory" fallback={allLabel} />
+              </EditSafe>
+            )
+            : (
+              <button key={c} type="button" onClick={() => { setCategory(c); setPage(1); }} className={'chip' + (category === c ? ' on' : '')}>
+                {c}
+              </button>
+            )
         ))}
       </div>
       {loading ? (
         <div className="grid-gal">{Array.from({ length: 8 }).map((_, i) => <div key={i} className="card h-64 animate-pulse" />)}</div>
       ) : projects.length === 0 ? (
-        <div className="card pad-lg text-center mut">نمونه‌کاری پیدا نشد. عبارت دیگری را امتحان کنید.</div>
+        <div className="card pad-lg text-center mut">
+          <EditableText textKey="gallery.empty" fallback="نمونه‌کاری پیدا نشد. عبارت دیگری را امتحان کنید." />
+        </div>
       ) : (
         <>
           <div className="grid-gal">
@@ -47,19 +157,36 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
                   <button onClick={() => onOpen(p.id)} className="block w-full">
                     <img src={p.image} alt={p.title} loading="lazy" className="gal-img" />
                   </button>
-                  <div className="p-3 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="font-bold text-sm truncate">{p.title}</h3>
-                      <p className="mut text-xs mt-0.5">{p.category}</p>
+                  <div className="p-3 grid gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-sm truncate">{p.title}</h3>
+                        <p className="mut text-xs mt-0.5">{p.category}</p>
+                      </div>
+                      <button
+                        aria-label="پسندیدن"
+                        onClick={() => likes.toggle(p, p.likes)}
+                        className="btn-ghost !px-2.5 !py-2 flex items-center gap-1 text-sm shrink-0"
+                      >
+                        <Heart size={16} style={isLiked ? { fill: 'var(--acc)', stroke: 'var(--acc)' } : undefined} />
+                        {faNum(count)}
+                      </button>
                     </div>
-                    <button
-                      aria-label="پسندیدن"
-                      onClick={() => likes.toggle(p, p.likes)}
-                      className="btn-ghost !px-2.5 !py-2 flex items-center gap-1 text-sm"
-                    >
-                      <Heart size={16} style={isLiked ? { fill: 'var(--acc)', stroke: 'var(--acc)' } : undefined} />
-                      {faNum(count)}
-                    </button>
+                    {Array.isArray(p.tags) && p.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {p.tags.slice(0, 3).map((tItem) => (
+                          <button
+                            key={tItem}
+                            type="button"
+                            onClick={() => { setTag(tItem); setPage(1); }}
+                            className="text-[11px] px-2 py-0.5 rounded-full border mut hover:text-[var(--ink)] transition-colors"
+                            style={{ borderColor: 'var(--line)' }}
+                          >
+                            {tItem}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </article>
               );

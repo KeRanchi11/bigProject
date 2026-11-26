@@ -39,6 +39,19 @@ function route_key(string $method, string $path): string {
   return $method . ' ' . $path;
 }
 
+function clean_tags(mixed $raw): ?string {
+  if (!is_array($raw)) return null;
+  $clean = [];
+  foreach ($raw as $item) {
+    if (!is_string($item) && !is_scalar($item)) continue;
+    $t = clean_str((string)$item, 60);
+    if ($t === '' || in_array($t, $clean, true)) continue;
+    $clean[] = $t;
+    if (count($clean) >= 12) break;
+  }
+  return $clean ? json_encode($clean, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
+}
+
 function project_row_to_api(array $r): array {
   $tags = null;
   if (isset($r['tags']) && $r['tags'] !== null && $r['tags'] !== '') {
@@ -75,6 +88,7 @@ try {
     $page = page_int($_GET['page'] ?? 1, 1, 1, 1000);
     $limit = page_int($_GET['limit'] ?? 24, 24, 1, 60);
     $cat = clean_str($_GET['category'] ?? '', 100);
+    $tag = clean_str($_GET['tag'] ?? '', 100);
     $sort = in_array(($_GET['sort'] ?? 'new'), ALLOWED_SORTS, true) ? (string)$_GET['sort'] : 'new';
     $q = clean_str($_GET['q'] ?? '', 120);
     $featured = isset($_GET['featured']) ? (int)(bool)$_GET['featured'] : null;
@@ -83,6 +97,10 @@ try {
     $where = [];
     $args = [];
     if ($cat !== '' && $cat !== 'همه') { $where[] = 'p.category = ?'; $args[] = $cat; }
+    if ($tag !== '' && $tag !== 'همه' && $tag !== 'همه کسب‌وکارها') {
+      $where[] = 'p.tags IS NOT NULL AND JSON_CONTAINS(p.tags, ?)';
+      $args[] = json_encode($tag, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
     if ($featured !== null) { $where[] = 'p.featured = ?'; $args[] = $featured; }
     if ($q !== '') { $where[] = '(p.title LIKE ? OR p.address LIKE ? OR p.tags LIKE ?)'; $args[] = "%$q%"; $args[] = "%$q%"; $args[] = "%$q%"; }
     $w = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
@@ -246,7 +264,7 @@ try {
     require_admin();
     $b = read_json_body();
     if (!is_array($b) || $b === []) json_err('empty', 400);
-    $allow = ['brandName','slogan','copyright','logoUrl','navItems','headerCta','heroEyebrow','heroHeadline1','heroHeadline2','heroDescription','heroCta','heroProofNumber','heroProofText','heroProofAvatars','aboutEyebrow','aboutHeadline1','aboutHeadline2','aboutDescription','aboutImage','aboutBadgeNumber','aboutBadgeLine1','aboutBadgeLine2','aboutValues','contactEyebrow','contactHeadline1','contactHeadline2','contactDescription','contactMethods','footerAdminLabel','categories','signFonts','defaultSignFont','fontFamily','fontSize','activePalette','whatsapp','phone','instagram','address'];
+    $allow = ['brandName','slogan','copyright','logoUrl','navItems','headerCta','heroEyebrow','heroHeadline1','heroHeadline2','heroDescription','heroCta','heroProofNumber','heroProofText','heroProofAvatars','aboutEyebrow','aboutHeadline1','aboutHeadline2','aboutDescription','aboutImage','aboutBadgeNumber','aboutBadgeLine1','aboutBadgeLine2','aboutValues','contactEyebrow','contactHeadline1','contactHeadline2','contactDescription','contactMethods','footerAdminLabel','categories','businessTags','signFonts','defaultSignFont','fontFamily','fontSize','activePalette','whatsapp','phone','instagram','address','siteTexts'];
     $db = pdo();
     // Logo is a singleton: remember the current one so a replacement deletes the old file.
     $oldLogo = null;
@@ -259,9 +277,33 @@ try {
     $st = $db->prepare('INSERT INTO site_content (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)');
     foreach ($b as $k => $v) {
       if (!in_array((string)$k, $allow, true)) continue;
+      if ((string)$k === 'siteTexts') {
+        $incoming = is_array($v) ? $v : json_decode((string)$v, true);
+        if (!is_array($incoming)) continue;
+        $q = $db->prepare('SELECT `value` FROM site_content WHERE `key` = ?');
+        $q->execute(['siteTexts']);
+        $curRow = $q->fetch();
+        $merged = ($curRow && is_string($curRow['value'])) ? json_decode($curRow['value'], true) : [];
+        if (!is_array($merged)) $merged = [];
+        foreach ($incoming as $tk => $tv) {
+          if (!is_string($tk) || !preg_match('/^[a-zA-Z0-9_.\-]{1,80}$/', $tk)) continue;
+          if ($tv === null) {
+            unset($merged[$tk]);
+            continue;
+          }
+          if (!is_scalar($tv)) continue;
+          if (!array_key_exists($tk, $merged) && count($merged) >= 400) continue;
+          $merged[$tk] = clean_str((string)$tv, 2000);
+        }
+        $val = json_encode($merged, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($val === false || mb_strlen($val) > 200000) continue;
+        $st->execute(['siteTexts', $val]);
+        continue;
+      }
       $val = is_string($v) ? $v : json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
       if ((string)$k === 'activePalette' && !in_array($val, ALLOWED_PALETTES, true)) continue;
       if ((string)$k === 'categories' && !valid_categories($val)) continue;
+      if ((string)$k === 'businessTags' && !valid_categories($val, 30)) continue;
       if (mb_strlen((string)$val) > 200000) continue;
       // sanitize URL-ish keys
       if (in_array((string)$k, ['logoUrl','aboutImage'], true)) $val = clean_url($val);
@@ -291,7 +333,7 @@ try {
     $img = clean_url($b['image'] ?? '');
     if ($title === '' || $img === '') json_err('missing_required_fields', 400);
     if (!valid_project_id($id)) $id = bin2hex(random_bytes(8));
-    $tags = !empty($b['tags']) && is_array($b['tags']) ? json_encode(array_values(array_slice($b['tags'], 0, 12)), JSON_UNESCAPED_UNICODE) : null;
+    $tags = clean_tags($b['tags'] ?? null);
     $db = pdo();
     $st = $db->prepare('INSERT INTO projects (id, title, category, image, portrait, featured, tags, lat, lng, address, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE title=VALUES(title), category=VALUES(category), image=VALUES(image), portrait=VALUES(portrait), featured=VALUES(featured), tags=VALUES(tags), lat=VALUES(lat), lng=VALUES(lng), address=VALUES(address), sort_order=VALUES(sort_order)');
     $st->execute([$id, $title, $cat, $img, as_bool($b['portrait'] ?? 0), as_bool($b['featured'] ?? 0), $tags,
@@ -328,7 +370,7 @@ try {
     }
     if (array_key_exists('tags', $b)) {
       $fields[] = 'tags = ?';
-      $args[] = is_array($b['tags']) ? json_encode(array_values(array_slice($b['tags'], 0, 12)), JSON_UNESCAPED_UNICODE) : null;
+      $args[] = clean_tags($b['tags']);
     }
     if (array_key_exists('lat', $b)) { $fields[] = 'lat = ?'; $args[] = $b['lat'] === null ? null : (float)$b['lat']; }
     if (array_key_exists('lng', $b)) { $fields[] = 'lng = ?'; $args[] = $b['lng'] === null ? null : (float)$b['lng']; }

@@ -102,3 +102,40 @@ section[id] { scroll-margin-top: 84px; }
 @keyframes neon-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 @keyframes neon-breathe { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 44px -6px var(--glow); } }
 @media (prefers-reduced-motion: reduce) { .neon-frame, .neon-small, .neon-big { animation: none; } }
+
+/* Inline Live Editor (Admin Preview) */
+.editable-text {
+  outline: 1px dashed color-mix(in srgb, var(--acc) 55%, transparent);
+  outline-offset: 2px;
+  border-radius: 6px;
+  cursor: text;
+  transition: outline-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  min-width: 1.5ch;
+  white-space: pre-wrap;
+}
+.editable-text:hover {
+  outline: 1.5px dashed var(--acc);
+  background: color-mix(in srgb, var(--acc) 10%, transparent);
+}
+.editable-text:focus {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+  background: color-mix(in srgb, var(--card) 92%, var(--acc) 8%);
+  color: var(--ink) !important;
+  -webkit-text-fill-color: var(--ink) !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  caret-color: var(--acc);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--acc) 20%, transparent);
+}
+.editable-text:empty::before {
+  content: attr(data-placeholder);
+  color: var(--mut);
+  opacity: 0.75;
+  font-weight: 400;
+}
+.preview-frame {
+  isolation: isolate;
+  position: relative;
+  z-index: 1;
+}

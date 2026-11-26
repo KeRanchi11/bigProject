@@ -3,6 +3,8 @@ import { gsap } from 'gsap';
 import { Draggable } from 'gsap/Draggable';
 import { InertiaPlugin } from 'gsap/InertiaPlugin';
 import { ChevronLeft, ChevronRight, Eye, Heart, Sparkles } from 'lucide-react';
+import { useLiveEdit, useSiteData } from '../context/SiteDataContext';
+import EditableText from './ui/EditableText';
 import './FeaturedSlider.css';
 
 if (typeof window !== 'undefined') {
@@ -69,6 +71,9 @@ export default function FeaturedSlider({ items, onOpen }) {
   const isHoveredRef = useRef(false);
 
   const [activeIdx, setActiveIdx] = useState(0);
+  const { editMode } = useLiveEdit();
+  const site = useSiteData();
+  const hoverHintText = site ? site.t('slider.hoverHint', 'مشاهده تصویر بزرگ') : 'مشاهده تصویر بزرگ';
 
   // Filter featured or fallback to top items
   const baseItems = useMemo(() => {
@@ -345,10 +350,10 @@ export default function FeaturedSlider({ items, onOpen }) {
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--acc)] mb-0.5">
             <Sparkles size={14} className="animate-pulse" />
-            <span>منتخب‌های ویژه ملکی</span>
+            <EditableText textKey="slider.eyebrow" fallback="منتخب‌های ویژه ملکی" />
           </div>
           <h2 className="text-lg md:text-xl font-black text-[var(--ink)] tracking-tight">
-            نمونه‌کارهای برگزیده و نئون مدرن
+            <EditableText textKey="slider.title" fallback="نمونه‌کارهای برگزیده و نئون مدرن" />
           </h2>
         </div>
 
@@ -431,7 +436,7 @@ export default function FeaturedSlider({ items, onOpen }) {
                 <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center pointer-events-none">
                   <span className="bg-[var(--card)]/90 text-[var(--ink)] border border-[var(--line)] backdrop-blur-md px-3.5 py-1.5 rounded-full text-xs font-bold shadow-lg flex items-center gap-1.5 transform scale-95 group-hover:scale-100 transition-transform">
                     <Eye size={14} className="text-[var(--acc)]" />
-                    <span>مشاهده تصویر بزرگ</span>
+                    <span>{hoverHintText}</span>
                   </span>
                 </div>
               </div>
@@ -440,9 +445,9 @@ export default function FeaturedSlider({ items, onOpen }) {
         </div>
 
         {/* Drag Hint */}
-        <div className="coverflow-hint flex items-center gap-1.5">
+        <div className="coverflow-hint flex items-center gap-1.5" style={editMode ? { pointerEvents: 'auto' } : undefined}>
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--acc)] animate-ping" />
-          <span>برای چرخش ۳ بعدی بکشید • برای جزئیات کلیک کنید</span>
+          <EditableText textKey="slider.dragHint" fallback="برای چرخش ۳ بعدی بکشید • برای جزئیات کلیک کنید" />
         </div>
       </div>
 

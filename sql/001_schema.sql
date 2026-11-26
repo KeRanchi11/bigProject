@@ -32,9 +32,11 @@ CREATE TABLE IF NOT EXISTS projects (
 CREATE TABLE IF NOT EXISTS project_likes (
   project_id VARCHAR(64) NOT NULL,
   visitor_id VARCHAR(64) NOT NULL,
+  ip_address VARCHAR(45) NULL DEFAULT '',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (project_id, visitor_id),
   INDEX idx_visitor (visitor_id),
+  INDEX idx_ip (ip_address),
   CONSTRAINT fk_likes_project FOREIGN KEY (project_id)
     REFERENCES projects (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
