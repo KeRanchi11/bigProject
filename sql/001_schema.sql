@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS projects (
   title VARCHAR(255) NOT NULL,
   category VARCHAR(100) NOT NULL DEFAULT 'نئون',
   image TEXT NOT NULL,
+  thumbnail_url TEXT NULL,
   portrait TINYINT(1) NOT NULL DEFAULT 0,
   featured TINYINT(1) NOT NULL DEFAULT 0,
   tags JSON NULL,
@@ -21,12 +22,17 @@ CREATE TABLE IF NOT EXISTS projects (
   lng DOUBLE NULL,
   address VARCHAR(500) NULL,
   sort_order INT NOT NULL DEFAULT 0,
+  likes_count INT UNSIGNED NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_category (category),
   INDEX idx_featured (featured),
   INDEX idx_sort (sort_order),
-  INDEX idx_created (created_at)
+  INDEX idx_created (created_at),
+  INDEX idx_sort_created (sort_order, created_at),
+  INDEX idx_cat_sort_created (category, sort_order, created_at),
+  INDEX idx_featured_sort (featured, sort_order, created_at),
+  INDEX idx_likes_sort (likes_count, sort_order, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS project_likes (
@@ -35,6 +41,7 @@ CREATE TABLE IF NOT EXISTS project_likes (
   ip_address VARCHAR(45) NULL DEFAULT '',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (project_id, visitor_id),
+  INDEX idx_project (project_id),
   INDEX idx_visitor (visitor_id),
   INDEX idx_ip (ip_address),
   CONSTRAINT fk_likes_project FOREIGN KEY (project_id)

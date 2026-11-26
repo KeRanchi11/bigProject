@@ -11,6 +11,9 @@ backend/uploads/*
 backend/fonts/*
 !backend/fonts/.gitkeep
 !backend/fonts/.htaccess
+backend/storage/*
+!backend/storage/.gitkeep
+!backend/storage/.htaccess
 
 # Env / secrets
 .env

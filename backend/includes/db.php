@@ -1,7 +1,84 @@
 <?php
-// PDO singleton + auto-migrate (handy for cPanel shared where SSH is unavailable).
+// PDO singleton + version-gated auto-migrate (handy for cPanel shared where SSH is unavailable).
 // PHP 8.1 compatible.
 declare(strict_types=1);
+
+const SCHEMA_VERSION = '1.2.0';
+
+function schema_storage_dir(): string {
+  $dir = __DIR__ . '/../storage';
+  if (!is_dir($dir)) {
+    @mkdir($dir, 0755, true);
+  }
+  if (is_dir($dir) && is_writable($dir)) {
+    $htaccess = $dir . '/.htaccess';
+    if (!is_file($htaccess)) {
+      @file_put_contents(
+        $htaccess,
+        "# Deny all direct web access to runtime storage/lock files\n"
+        . "<IfModule mod_authz_core.c>\n  Require all denied\n</IfModule>\n"
+        . "<IfModule !mod_authz_core.c>\n  Order allow,deny\n  Deny from all\n</IfModule>\n"
+      );
+    }
+    return $dir;
+  }
+  $fallback = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'bigproject_storage_' . substr(sha1(__FILE__), 0, 12);
+  if (!is_dir($fallback)) {
+    @mkdir($fallback, 0755, true);
+  }
+  return $fallback;
+}
+
+function schema_version_matches(string $versionFile): bool {
+  if (!is_file($versionFile)) return false;
+  $stored = @file_get_contents($versionFile);
+  return $stored !== false && trim($stored) === SCHEMA_VERSION;
+}
+
+function write_schema_version_atomically(string $versionFile, string $version): void {
+  $dir = dirname($versionFile);
+  $tmp = $dir . '/.schema_version.tmp.' . getmypid() . '.' . bin2hex(random_bytes(4));
+  if (@file_put_contents($tmp, $version . "\n", LOCK_EX) !== false) {
+    @chmod($tmp, 0640);
+    if (@rename($tmp, $versionFile)) {
+      return;
+    }
+    @unlink($versionFile);
+    if (@rename($tmp, $versionFile)) {
+      return;
+    }
+    @unlink($tmp);
+  }
+  @file_put_contents($versionFile, $version . "\n", LOCK_EX);
+}
+
+function ensure_schema_initialized(bool $force = false): void {
+  $dir = schema_storage_dir();
+  $versionFile = $dir . '/.schema_version';
+
+  if (!$force && schema_version_matches($versionFile)) {
+    return;
+  }
+
+  $lockFile = $dir . '/.schema_version.lock';
+  $fp = @fopen($lockFile, 'c+');
+  if ($fp !== false) {
+    flock($fp, LOCK_EX);
+  }
+
+  try {
+    if (!$force && schema_version_matches($versionFile)) {
+      return;
+    }
+    db_init_tables();
+    write_schema_version_atomically($versionFile, SCHEMA_VERSION);
+  } finally {
+    if ($fp !== false) {
+      flock($fp, LOCK_UN);
+      fclose($fp);
+    }
+  }
+}
 
 function load_config(): array {
   static $cfg = null;
@@ -53,6 +130,8 @@ function db_init_tables(): void {
   migrate_hero_once();
   migrate_footer_once();
   migrate_likes_ip_once();
+  migrate_projects_thumbnail_once();
+  migrate_projects_perf_once();
 }
 
 // One-time, non-destructive: copy About texts into the dedicated table on first run.
@@ -144,6 +223,43 @@ function migrate_likes_ip_once(): void {
   } catch (Throwable $e) {}
 }
 
+// One-time, non-destructive: add thumbnail_url column to projects if missing.
+function migrate_projects_thumbnail_once(): void {
+  try {
+    $db = pdo();
+    $cols = $db->query("SHOW COLUMNS FROM projects LIKE 'thumbnail_url'")->fetchAll();
+    if (empty($cols)) {
+      $db->exec("ALTER TABLE projects ADD COLUMN thumbnail_url TEXT NULL AFTER image");
+    }
+  } catch (Throwable $e) {}
+}
+
+// One-time, non-destructive: add cached likes_count + composite indexes for fast pagination & filtering.
+function migrate_projects_perf_once(): void {
+  try {
+    $db = pdo();
+    $cols = $db->query("SHOW COLUMNS FROM projects LIKE 'likes_count'")->fetchAll();
+    if (empty($cols)) {
+      $db->exec("ALTER TABLE projects ADD COLUMN likes_count INT UNSIGNED NOT NULL DEFAULT 0 AFTER sort_order");
+      $db->exec("UPDATE projects p SET likes_count = (SELECT COUNT(*) FROM project_likes l WHERE l.project_id = p.id)");
+    }
+
+    $ensureIndex = static function (PDO $db, string $table, string $idxName, string $colsSql): void {
+      $st = $db->prepare("SHOW INDEX FROM `$table` WHERE Key_name = ?");
+      $st->execute([$idxName]);
+      if (empty($st->fetchAll())) {
+        $db->exec("ALTER TABLE `$table` ADD INDEX `$idxName` ($colsSql)");
+      }
+    };
+
+    $ensureIndex($db, 'projects', 'idx_sort_created', 'sort_order, created_at');
+    $ensureIndex($db, 'projects', 'idx_cat_sort_created', 'category, sort_order, created_at');
+    $ensureIndex($db, 'projects', 'idx_featured_sort', 'featured, sort_order, created_at');
+    $ensureIndex($db, 'projects', 'idx_likes_sort', 'likes_count, sort_order, created_at');
+    $ensureIndex($db, 'project_likes', 'idx_project', 'project_id');
+  } catch (Throwable $e) {}
+}
+
 function inline_schema(): string {
   return <<<SQL
 CREATE TABLE IF NOT EXISTS admins (
@@ -157,6 +273,7 @@ CREATE TABLE IF NOT EXISTS projects (
   title VARCHAR(255) NOT NULL,
   category VARCHAR(100) NOT NULL DEFAULT 'نئون',
   image TEXT NOT NULL,
+  thumbnail_url TEXT NULL,
   portrait TINYINT(1) NOT NULL DEFAULT 0,
   featured TINYINT(1) NOT NULL DEFAULT 0,
   tags JSON NULL,
@@ -164,12 +281,17 @@ CREATE TABLE IF NOT EXISTS projects (
   lng DOUBLE NULL,
   address VARCHAR(500) NULL,
   sort_order INT NOT NULL DEFAULT 0,
+  likes_count INT UNSIGNED NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_category (category),
   INDEX idx_featured (featured),
   INDEX idx_sort (sort_order),
-  INDEX idx_created (created_at)
+  INDEX idx_created (created_at),
+  INDEX idx_sort_created (sort_order, created_at),
+  INDEX idx_cat_sort_created (category, sort_order, created_at),
+  INDEX idx_featured_sort (featured, sort_order, created_at),
+  INDEX idx_likes_sort (likes_count, sort_order, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS project_likes (
   project_id VARCHAR(64) NOT NULL,
@@ -177,6 +299,7 @@ CREATE TABLE IF NOT EXISTS project_likes (
   ip_address VARCHAR(45) NULL DEFAULT '',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (project_id, visitor_id),
+  INDEX idx_project (project_id),
   INDEX idx_visitor (visitor_id),
   INDEX idx_ip (ip_address),
   CONSTRAINT fk_likes_project FOREIGN KEY (project_id)

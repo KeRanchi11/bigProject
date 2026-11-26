@@ -29,7 +29,7 @@ if ($path !== '/' && $fsPath !== false && is_file($fsPath)) {
       'ttf' => 'font/ttf', 'otf' => 'font/otf',
     ][$ext] ?? 'application/octet-stream';
     header('Content-Type: ' . $mime);
-    header('Cache-Control: public, max-age=86400');
+    header('Cache-Control: public, max-age=31536000, immutable');
     header('Content-Length: ' . filesize($fsPath));
     readfile($fsPath);
     return true;

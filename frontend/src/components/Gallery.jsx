@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Heart, Search, Store } from 'lucide-react';
+import { Check, ChevronDown, Heart, Loader2, Search, Store } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveEdit, useSiteData } from '../context/SiteDataContext';
 import { DEFAULT_BUSINESS_TAGS } from '../hooks/useContent';
@@ -6,7 +6,7 @@ import { faNum } from '../lib/pricing';
 import EditableText, { EditSafe } from './ui/EditableText';
 
 export default function Gallery({ hook, likes, onOpen, notify, categories }) {
-  const { projects, total, page, setPage, limit, category, setCategory, tag, setTag, sort, setSort, q, setQ, loading } = hook;
+  const { projects, total, limit, hasMore, setPage, category, setCategory, tag, setTag, sort, setSort, q, setQ, loading, loadingMore, loadMore } = hook;
   const [box, setBox] = useState(q);
   const [bizOpen, setBizOpen] = useState(false);
   const bizRef = useRef(null);
@@ -45,7 +45,8 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
     };
   }, [bizOpen]);
 
-  const pages = Math.max(1, Math.ceil(total / limit));
+  const remaining = Math.max(0, total - projects.length);
+  const nextBatch = Math.min(limit || 12, remaining);
 
   return (
     <section id="gallery" className="stack-sm">
@@ -155,7 +156,7 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
               return (
                 <article key={p.id} className="card overflow-hidden">
                   <button onClick={() => onOpen(p.id)} className="block w-full">
-                    <img src={p.image} alt={p.title} loading="lazy" className="gal-img" />
+                    <img src={p.thumbnail_url || p.image_url || p.image} alt={p.title} loading="lazy" decoding="async" className="gal-img" />
                   </button>
                   <div className="p-3 grid gap-2">
                     <div className="flex items-center justify-between gap-2">
@@ -192,6 +193,25 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
               );
             })}
           </div>
+          {hasMore && (
+            <div className="flex flex-col items-center gap-2 pt-3">
+              <EditSafe
+                type="button"
+                onClick={loadMore}
+                disabled={loadingMore}
+                className="btn-ghost !px-6 text-sm"
+              >
+                {loadingMore ? <Loader2 size={16} className="animate-spin" style={{ color: 'var(--acc)' }} /> : <ChevronDown size={16} style={{ color: 'var(--acc)' }} />}
+                <EditableText textKey="gallery.loadMoreBtn" fallback="مشاهده نمونه‌کارهای بیشتر" />
+                {remaining > 0 && (
+                  <span className="mut text-xs">({faNum(nextBatch)} مورد بعدی)</span>
+                )}
+              </EditSafe>
+              <span className="mut text-xs">
+                نمایش {faNum(projects.length)} از {faNum(total)} نمونه‌کار
+              </span>
+            </div>
+          )}
         </>
       )}
     </section>

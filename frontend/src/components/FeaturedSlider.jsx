@@ -410,9 +410,10 @@ export default function FeaturedSlider({ items, onOpen }) {
                 }}
               >
                 <img
-                  src={item.image}
+                  src={item.thumbnail_url || item.image_url || item.image}
                   alt={item.title || 'پروژه'}
                   loading="lazy"
+                  decoding="async"
                   draggable={false}
                 />
 

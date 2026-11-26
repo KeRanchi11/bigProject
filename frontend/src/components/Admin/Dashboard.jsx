@@ -25,12 +25,15 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
   const [tab, setTab] = useState('live');
   const [navOpen, setNavOpen] = useState(false);
   const [rows, setRows] = useState([]);
+  const [rowsPage, setRowsPage] = useState(1);
+  const [rowsHasMore, setRowsHasMore] = useState(false);
+  const [rowsLoadingMore, setRowsLoadingMore] = useState(false);
   const [form, setForm] = useState({ title: '', category: 'نئون', image: '', featured: false, tags: [] });
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   /* ── edit-project modal state ── */
   const [editProject, setEditProject] = useState(null);
-  const [editForm, setEditForm] = useState({ title: '', category: '', image: '', featured: false, tags: [] });
+  const [editForm, setEditForm] = useState({ title: '', category: '', image: '', thumbnail_url: '', featured: false, tags: [] });
   const [editFile, setEditFile] = useState(null);
   const [editBusy, setEditBusy] = useState(false);
   /* ────────────────────────────── */
@@ -86,12 +89,21 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
     setPal(content.activePalette || 'ember');
   }, [content.brandName, content.slogan, content.copyright, content.whatsapp, content.activePalette]);
 
-  const load = async () => {
+  const load = async (targetPage = 1, append = false) => {
     try {
-      const j = await api.projects({ page: 1, limit: 60, sort: 'new' });
-      setRows(j.projects || []);
-      site?.projectsHook?.reload?.();
+      if (append) setRowsLoadingMore(true);
+      const j = await api.projects({ page: targetPage, limit: 24, sort: 'new' });
+      const list = j.items || j.projects || [];
+      setRows((prev) => {
+        if (!append) return list;
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...list.filter((x) => !seen.has(x.id))];
+      });
+      setRowsPage(targetPage);
+      setRowsHasMore(Boolean(j.hasMore));
+      if (!append) site?.projectsHook?.reload?.();
     } catch { notify('خطا در بارگذاری'); }
+    finally { setRowsLoadingMore(false); }
   };
   useEffect(() => {
     load();
@@ -103,13 +115,15 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
     setBusy(true);
     try {
       let image = '';
+      let thumbnail_url = '';
       if (file) {
         const j = await api.uploadImage(file);
-        image = j.url;
+        image = j.image_url || j.url;
+        thumbnail_url = j.thumbnail_url || image;
       }
       if (!image) { notify('لطفاً یک تصویر انتخاب کنید'); setBusy(false); return; }
       const category = catList.includes(form.category) ? form.category : (catList[0] || 'نئون');
-      await api.createProject({ id: 'p_' + Date.now().toString(36), title: form.title.trim(), category, image, featured: form.featured, tags: form.tags });
+      await api.createProject({ id: 'p_' + Date.now().toString(36), title: form.title.trim(), category, image, thumbnail_url, featured: form.featured, tags: form.tags });
       setForm({ title: '', category, image: '', featured: false, tags: [] });
       setFile(null);
       await load();
@@ -143,7 +157,8 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
     setEditForm({
       title: p.title || '',
       category: p.category || catList[0] || '',
-      image: p.image || '',
+      image: p.image_url || p.image || '',
+      thumbnail_url: p.thumbnail_url || '',
       featured: !!p.featured,
       tags: Array.isArray(p.tags) ? p.tags : [],
     });
@@ -163,10 +178,12 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
     setEditBusy(true);
     try {
       let image = editForm.image.trim();
+      let thumbnail_url = editForm.thumbnail_url || '';
       // If a new file was chosen, upload it first
       if (editFile) {
         const j = await api.uploadImage(editFile);
-        image = j.url;
+        image = j.image_url || j.url;
+        thumbnail_url = j.thumbnail_url || image;
       }
       if (!image) { notify('تصویر لازم است'); setEditBusy(false); return; }
       const category = catList.includes(editForm.category) ? editForm.category : (catList[0] || 'نئون');
@@ -174,6 +191,7 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
         title: editForm.title.trim(),
         category,
         image,
+        thumbnail_url: thumbnail_url || null,
         featured: editForm.featured,
         tags: editForm.tags,
       });
@@ -238,8 +256,8 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
     if (!logoFile || logoBusy) return;
     setLogoBusy(true);
     try {
-      const j = await api.uploadImage(logoFile);
-      await onContent({ logoUrl: j.url });
+      const j = await api.uploadImage(logoFile, { thumb: false });
+      await onContent({ logoUrl: j.image_url || j.url });
       setLogoFile(null);
       notify('لوگو جایگزین شد');
     } catch { notify('خطا در آپلود لوگو'); }
@@ -400,7 +418,7 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
           <div className="grid-gal">
             {rows.map((p) => (
               <div key={p.id} className="card overflow-hidden">
-                <img src={p.image} alt={p.title} loading="lazy" className="gal-img !h-36" />
+                <img src={p.thumbnail_url || p.image_url || p.image} alt={p.title} loading="lazy" decoding="async" className="gal-img !h-36" />
                 <div className="p-3 text-sm grid gap-2">
                   <b className="truncate">{p.title}</b>
                   <div className="flex items-center gap-2">
@@ -428,6 +446,19 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
               </div>
             ))}
           </div>
+
+          {rowsHasMore && (
+            <div className="flex justify-center mt-4">
+              <button
+                type="button"
+                className="btn-ghost text-sm"
+                disabled={rowsLoadingMore}
+                onClick={() => load(rowsPage + 1, true)}
+              >
+                {rowsLoadingMore ? 'در حال بارگذاری…' : 'مشاهده نمونه‌کارهای بیشتر'}
+              </button>
+            </div>
+          )}
 
           {/* ── Edit Project Modal ── */}
           {editProject && (
@@ -464,7 +495,7 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
                 {/* Image URL */}
                 <label className="text-sm">
                   آدرس تصویر
-                  <input className="inp mt-1" dir="ltr" value={editForm.image} onChange={(e) => { setEditForm({ ...editForm, image: e.target.value }); setEditFile(null); }} />
+                  <input className="inp mt-1" dir="ltr" value={editForm.image} onChange={(e) => { setEditForm({ ...editForm, image: e.target.value, thumbnail_url: '' }); setEditFile(null); }} />
                 </label>
 
                 {/* Upload new image */}

@@ -45,14 +45,24 @@ export default function App() {
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }));
   }, []);
 
-  const allForSlider = useMemo(() => projectsHook.projects, [projectsHook.projects]);
-  const selected = selectedId ? allForSlider.find((p) => p.id === selectedId) || null : null;
-  const idx = selected ? allForSlider.findIndex((p) => p.id === selected.id) : -1;
+  const sliderItems = useMemo(
+    () => (projectsHook.featuredProjects?.length ? projectsHook.featuredProjects : projectsHook.projects),
+    [projectsHook.featuredProjects, projectsHook.projects]
+  );
+  const allKnownProjects = useMemo(() => {
+    const map = new Map();
+    [...projectsHook.projects, ...(projectsHook.featuredProjects || [])].forEach((p) => {
+      if (p?.id) map.set(p.id, p);
+    });
+    return Array.from(map.values());
+  }, [projectsHook.projects, projectsHook.featuredProjects]);
+  const selected = selectedId ? allKnownProjects.find((p) => p.id === selectedId) || null : null;
+  const idx = selected ? allKnownProjects.findIndex((p) => p.id === selected.id) : -1;
 
   const step = (d) => {
-    if (!allForSlider.length) return;
-    const n = (idx + d + allForSlider.length) % allForSlider.length;
-    setSelectedId(allForSlider[n].id);
+    if (!allKnownProjects.length) return;
+    const n = (idx + d + allKnownProjects.length) % allKnownProjects.length;
+    setSelectedId(allKnownProjects[n].id);
   };
 
   return (
@@ -71,7 +81,7 @@ export default function App() {
         {page === 'home' && (
           <main className="wrap page flow">
             <Hero onCta={() => scrollTo('contact')} onGallery={() => scrollTo('gallery')} />
-            <FeaturedSlider items={allForSlider} onOpen={setSelectedId} />
+            <FeaturedSlider items={sliderItems} onOpen={setSelectedId} />
             <Gallery hook={projectsHook} likes={likes} onOpen={setSelectedId} notify={notify} categories={content.categories} />
             <About />
             <Contact notify={notify} />
@@ -89,7 +99,7 @@ export default function App() {
 
         <Lightbox
           project={selected}
-          all={allForSlider}
+          all={allKnownProjects}
           liked={selected ? likes.liked.has(selected.id) : false}
           count={selected ? (likes.counts[selected.id] ?? selected.likes) : 0}
           onClose={() => setSelectedId(null)}

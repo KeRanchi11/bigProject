@@ -33,9 +33,10 @@ if (in_array($origin, $allowedDev, true) && $isDev) {
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 
-// Auto-create tables on first run (helps cPanel without SSH). Cheap + idempotent.
+// Auto-create tables once per SCHEMA_VERSION (locked & cached for zero-SSH cPanel).
 try {
-  db_init_tables();
+  $forceSchema = (PHP_SAPI === 'cli' && in_array('--force-schema', $_SERVER['argv'] ?? [], true));
+  ensure_schema_initialized($forceSchema);
 } catch (Throwable $e) {
   // Surface as JSON only for health checks; otherwise let route handlers report db_error
   if (parse_api_path() === '/health') json_err('db_error', 500);

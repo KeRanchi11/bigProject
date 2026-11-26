@@ -58,15 +58,19 @@ function project_row_to_api(array $r): array {
     $d = json_decode((string)$r['tags'], true);
     $tags = is_array($d) ? array_values($d) : null;
   }
+  $img = (string)$r['image'];
+  $thumb = !empty($r['thumbnail_url']) ? (string)$r['thumbnail_url'] : $img;
   return [
     'id' => (string)$r['id'],
     'title' => (string)$r['title'],
     'category' => (string)$r['category'],
-    'image' => (string)$r['image'],
+    'image' => $img,
+    'image_url' => $img,
+    'thumbnail_url' => $thumb,
     'portrait' => (int)$r['portrait'] === 1,
     'featured' => (int)$r['featured'] === 1,
     'tags' => $tags,
-    'likes' => isset($r['likes']) ? (int)$r['likes'] : 0,
+    'likes' => isset($r['likes']) ? (int)$r['likes'] : (int)($r['likes_count'] ?? 0),
     'location' => ($r['lat'] !== null || $r['lng'] !== null || !empty($r['address'])) ? [
       'lat' => $r['lat'] !== null ? (float)$r['lat'] : null,
       'lng' => $r['lng'] !== null ? (float)$r['lng'] : null,
@@ -86,10 +90,10 @@ try {
 
   if ($rk === 'GET /projects') {
     $page = page_int($_GET['page'] ?? 1, 1, 1, 1000);
-    $limit = page_int($_GET['limit'] ?? 24, 24, 1, 60);
+    $limit = page_int($_GET['limit'] ?? 12, 12, 1, 60);
     $cat = clean_str($_GET['category'] ?? '', 100);
     $tag = clean_str($_GET['tag'] ?? '', 100);
-    $sort = in_array(($_GET['sort'] ?? 'new'), ALLOWED_SORTS, true) ? (string)$_GET['sort'] : 'new';
+    $sort = in_array(($_GET['sort'] ?? 'new'), ALLOWED_SORTS, true) ? (string)($_GET['sort'] ?? 'new') : 'new';
     $q = clean_str($_GET['q'] ?? '', 120);
     $featured = isset($_GET['featured']) ? (int)(bool)$_GET['featured'] : null;
     $off = ($page - 1) * $limit;
@@ -102,20 +106,35 @@ try {
       $args[] = json_encode($tag, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
     if ($featured !== null) { $where[] = 'p.featured = ?'; $args[] = $featured; }
-    if ($q !== '') { $where[] = '(p.title LIKE ? OR p.address LIKE ? OR p.tags LIKE ?)'; $args[] = "%$q%"; $args[] = "%$q%"; $args[] = "%$q%"; }
+    if ($q !== '') {
+      $escaped = addcslashes($q, '\\%_');
+      $like = "%$escaped%";
+      $where[] = '(p.title LIKE ? OR p.address LIKE ? OR p.tags LIKE ?)';
+      $args[] = $like; $args[] = $like; $args[] = $like;
+    }
     $w = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
-    $order = $sort === 'popular' ? 'ORDER BY likes DESC, p.sort_order ASC, p.created_at DESC' : 'ORDER BY p.sort_order ASC, p.created_at DESC';
+    $order = $sort === 'popular'
+      ? 'ORDER BY p.likes_count DESC, p.sort_order ASC, p.created_at DESC'
+      : 'ORDER BY p.sort_order ASC, p.created_at DESC';
     $cnt = $db->prepare("SELECT COUNT(*) c FROM projects p $w");
     $cnt->execute($args);
     $total = (int)$cnt->fetch()['c'];
-    // single query with LEFT JOIN aggregate (fixes old N+1 COUNT per row)
-    $sql = "SELECT p.*, COUNT(l.visitor_id) AS likes FROM projects p
-            LEFT JOIN project_likes l ON l.project_id = p.id
-            $w GROUP BY p.id $order LIMIT $limit OFFSET $off";
+    $sql = "SELECT p.*, p.likes_count AS likes FROM projects p $w $order LIMIT $limit OFFSET $off";
     $st = $db->prepare($sql);
     $st->execute($args);
     $rows = $st->fetchAll();
-    json_ok(['projects' => array_map('project_row_to_api', $rows), 'page' => $page, 'limit' => $limit, 'total' => $total]);
+    $items = array_map('project_row_to_api', $rows);
+    $totalPages = $total > 0 ? (int)ceil($total / $limit) : 1;
+    $hasMore = ($off + count($items)) < $total;
+    json_ok([
+      'projects' => $items,
+      'items' => $items,
+      'page' => $page,
+      'limit' => $limit,
+      'total' => $total,
+      'totalPages' => $totalPages,
+      'hasMore' => $hasMore,
+    ]);
   }
 
   if ($rk === 'GET /projects_one') {
@@ -123,7 +142,7 @@ try {
     $id = clean_str($m[1] ?? '', 64);
     if (!valid_project_id($id)) json_err('invalid_id', 400);
     $db = pdo();
-    $st = $db->prepare('SELECT p.*, COUNT(l.visitor_id) AS likes FROM projects p LEFT JOIN project_likes l ON l.project_id = p.id WHERE p.id = ? GROUP BY p.id');
+    $st = $db->prepare('SELECT p.*, p.likes_count AS likes FROM projects p WHERE p.id = ?');
     $st->execute([$id]);
     $r = $st->fetch();
     if (!$r) json_err('not_found', 404);
@@ -176,7 +195,10 @@ try {
     }
     $s = $db->prepare('SELECT COUNT(*) c FROM project_likes WHERE project_id = ?');
     $s->execute([$pid]);
-    json_ok(['liked' => $liked, 'count' => (int)$s->fetch()['c']]);
+    $newCount = (int)$s->fetch()['c'];
+    $sync = $db->prepare('UPDATE projects SET likes_count = ? WHERE id = ?');
+    $sync->execute([$newCount, $pid]);
+    json_ok(['liked' => $liked, 'count' => $newCount]);
   }
 
   if ($rk === 'GET /me/likes') {
@@ -196,7 +218,7 @@ try {
     $liked = array_column($st->fetchAll(), 'project_id');
 
     $counts = [];
-    $cs = $db->query('SELECT project_id, COUNT(*) as c FROM project_likes GROUP BY project_id')->fetchAll();
+    $cs = $db->query('SELECT id AS project_id, likes_count AS c FROM projects WHERE likes_count > 0')->fetchAll();
     foreach ($cs as $row) {
       $counts[$row['project_id']] = (int)$row['c'];
     }
@@ -250,8 +272,9 @@ try {
   if ($rk === 'POST /upload') {
     require_admin();
     if (empty($_FILES['file'])) json_err('no_file', 400);
-    $url = store_image($_FILES['file']);
-    json_ok(['url' => $url]);
+    $withThumb = ($_GET['thumb'] ?? '1') !== '0';
+    $res = store_image_variants($_FILES['file'], $withThumb, true);
+    json_ok($res);
   }
   if ($rk === 'POST /upload-font') {
     require_admin();
@@ -312,13 +335,8 @@ try {
     // Single logo record: the upsert above replaces it; remove the orphaned old file.
     if ($oldLogo !== null) {
       $newLogo = clean_url($b['logoUrl'] ?? '');
-      if ($oldLogo !== '' && $oldLogo !== $newLogo && str_starts_with($oldLogo, '/uploads/')) {
-        $base = basename($oldLogo);
-        if (preg_match('/^[a-f0-9]{16}\.(jpg|png|webp|gif|avif)$/i', $base)) {
-          $f = uploads_dir() . '/' . $base;
-          // Retry once: on Windows a just-written file can be briefly locked (AV/indexer).
-          if (is_file($f) && !@unlink($f)) { usleep(300000); @unlink($f); }
-        }
+      if ($oldLogo !== '' && $oldLogo !== $newLogo) {
+        delete_uploaded_image($oldLogo);
       }
     }
     json_ok(['success' => true]);
@@ -330,13 +348,15 @@ try {
     $id = clean_str($b['id'] ?? bin2hex(random_bytes(8)), 64);
     $title = clean_str($b['title'] ?? '', 255);
     $cat = clean_str($b['category'] ?? 'نئون', 100);
-    $img = clean_url($b['image'] ?? '');
+    $img = clean_url($b['image'] ?? ($b['image_url'] ?? ''));
+    $thumbRaw = clean_url($b['thumbnail_url'] ?? ($b['thumbnailUrl'] ?? ''));
+    $thumbVal = $thumbRaw !== '' ? $thumbRaw : null;
     if ($title === '' || $img === '') json_err('missing_required_fields', 400);
     if (!valid_project_id($id)) $id = bin2hex(random_bytes(8));
     $tags = clean_tags($b['tags'] ?? null);
     $db = pdo();
-    $st = $db->prepare('INSERT INTO projects (id, title, category, image, portrait, featured, tags, lat, lng, address, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE title=VALUES(title), category=VALUES(category), image=VALUES(image), portrait=VALUES(portrait), featured=VALUES(featured), tags=VALUES(tags), lat=VALUES(lat), lng=VALUES(lng), address=VALUES(address), sort_order=VALUES(sort_order)');
-    $st->execute([$id, $title, $cat, $img, as_bool($b['portrait'] ?? 0), as_bool($b['featured'] ?? 0), $tags,
+    $st = $db->prepare('INSERT INTO projects (id, title, category, image, thumbnail_url, portrait, featured, tags, lat, lng, address, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE title=VALUES(title), category=VALUES(category), image=VALUES(image), thumbnail_url=VALUES(thumbnail_url), portrait=VALUES(portrait), featured=VALUES(featured), tags=VALUES(tags), lat=VALUES(lat), lng=VALUES(lng), address=VALUES(address), sort_order=VALUES(sort_order)');
+    $st->execute([$id, $title, $cat, $img, $thumbVal, as_bool($b['portrait'] ?? 0), as_bool($b['featured'] ?? 0), $tags,
       isset($b['lat']) ? (float)$b['lat'] : null, isset($b['lng']) ? (float)$b['lng'] : null,
       clean_str($b['address'] ?? '', 500), (int)($b['sortOrder'] ?? 0)]);
     json_ok(['success' => true, 'id' => $id]);
@@ -348,9 +368,17 @@ try {
     $id = clean_str($m[1] ?? '', 64);
     if (!valid_project_id($id)) json_err('invalid_id', 400);
     $db = pdo();
+    $oldQ = $db->prepare('SELECT image, thumbnail_url FROM projects WHERE id = ?');
+    $oldQ->execute([$id]);
+    $oldRow = $oldQ->fetch();
     if ($method === 'DELETE') {
       $st = $db->prepare('DELETE FROM projects WHERE id = ?');
       $st->execute([$id]);
+      if ($oldRow && !empty($oldRow['image'])) {
+        $ref = $db->prepare('SELECT 1 FROM projects WHERE image = ? LIMIT 1');
+        $ref->execute([$oldRow['image']]);
+        if (!$ref->fetch()) delete_uploaded_image((string)$oldRow['image']);
+      }
       json_ok(['success' => true]);
     }
     $b = read_json_body();
@@ -360,7 +388,20 @@ try {
     foreach ($map as $k => $max) {
       if (array_key_exists($k, $b)) { $fields[] = "$k = ?"; $args[] = clean_str($b[$k], $max); }
     }
-    if (array_key_exists('image', $b)) { $fields[] = 'image = ?'; $args[] = clean_url($b['image']); }
+    $newImg = null;
+    if (array_key_exists('image', $b) || array_key_exists('image_url', $b)) {
+      $newImg = clean_url($b['image'] ?? ($b['image_url'] ?? ''));
+      $fields[] = 'image = ?';
+      $args[] = $newImg;
+    }
+    if (array_key_exists('thumbnail_url', $b) || array_key_exists('thumbnailUrl', $b)) {
+      $t = clean_url($b['thumbnail_url'] ?? ($b['thumbnailUrl'] ?? ''));
+      $fields[] = 'thumbnail_url = ?';
+      $args[] = $t !== '' ? $t : null;
+    } elseif ($newImg !== null) {
+      $fields[] = 'thumbnail_url = ?';
+      $args[] = null;
+    }
     foreach (['portrait', 'featured', 'sortOrder'] as $k) {
       if (array_key_exists($k, $b)) {
         $col = $k === 'sortOrder' ? 'sort_order' : $k;
@@ -378,6 +419,11 @@ try {
     $args[] = $id;
     $st = $db->prepare('UPDATE projects SET ' . implode(', ', $fields) . ' WHERE id = ?');
     $st->execute($args);
+    if ($newImg !== null && $oldRow && !empty($oldRow['image']) && $oldRow['image'] !== $newImg) {
+      $ref = $db->prepare('SELECT 1 FROM projects WHERE image = ? LIMIT 1');
+      $ref->execute([$oldRow['image']]);
+      if (!$ref->fetch()) delete_uploaded_image((string)$oldRow['image']);
+    }
     json_ok(['success' => true]);
   }
 
@@ -530,12 +576,8 @@ try {
     $st = $db->prepare('INSERT INTO about_content (id, eyebrow, headline1, headline2, description, image) VALUES (1, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE eyebrow = VALUES(eyebrow), headline1 = VALUES(headline1), headline2 = VALUES(headline2), description = VALUES(description), image = VALUES(image)');
     $st->execute([$vals['eyebrow'], $vals['headline1'], $vals['headline2'], $vals['description'], $vals['image']]);
     // Orphan cleanup on image replace (same rule as logo).
-    if ($oldImg !== '' && $oldImg !== $vals['image'] && str_starts_with($oldImg, '/uploads/')) {
-      $base = basename($oldImg);
-      if (preg_match('/^[a-f0-9]{16}\.(jpg|png|webp|gif|avif)$/i', $base)) {
-        $f = uploads_dir() . '/' . $base;
-        if (is_file($f) && !@unlink($f)) { usleep(300000); @unlink($f); }
-      }
+    if ($oldImg !== '' && $oldImg !== $vals['image']) {
+      delete_uploaded_image($oldImg);
     }
     json_ok(['success' => true]);
   }

@@ -4,3 +4,18 @@ RemoveHandler .php .phtml .php3 .php4 .php5
 <FilesMatch "\.(php|phtml|phar|pl|py|sh)$">
   Require all denied
 </FilesMatch>
+
+# Long-lived immutable caching for content-addressed uploaded media
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType image/webp "access plus 1 year"
+  ExpiresByType image/jpeg "access plus 1 year"
+  ExpiresByType image/png "access plus 1 year"
+  ExpiresByType image/gif "access plus 1 year"
+  ExpiresByType image/avif "access plus 1 year"
+</IfModule>
+<IfModule mod_headers.c>
+  <FilesMatch "\.(webp|jpe?g|png|gif|avif)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+</IfModule>

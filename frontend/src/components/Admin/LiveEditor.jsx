@@ -25,7 +25,14 @@ export default function LiveEditor() {
 
   if (!site) return null;
   const { content, themeProps, projectsHook, likes, notify, saveState } = site;
-  const allProjects = projectsHook.projects || [];
+  const sliderItems = projectsHook.featuredProjects?.length ? projectsHook.featuredProjects : (projectsHook.projects || []);
+  const allProjects = (() => {
+    const map = new Map();
+    [...(projectsHook.projects || []), ...(projectsHook.featuredProjects || [])].forEach((p) => {
+      if (p?.id) map.set(p.id, p);
+    });
+    return Array.from(map.values());
+  })();
   const selected = previewSelectedId ? allProjects.find((p) => p.id === previewSelectedId) || null : null;
   const idx = selected ? allProjects.findIndex((p) => p.id === selected.id) : -1;
 
@@ -97,7 +104,7 @@ export default function LiveEditor() {
             {previewPage === 'home' && (
               <main className="wrap page flow">
                 <Hero onCta={() => {}} onGallery={() => {}} />
-                <FeaturedSlider items={allProjects} onOpen={setPreviewSelectedId} />
+                <FeaturedSlider items={sliderItems} onOpen={setPreviewSelectedId} />
                 <Gallery
                   hook={projectsHook}
                   likes={likes}

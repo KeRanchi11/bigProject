@@ -18,8 +18,8 @@ export default function About() {
     if (!file || busy) return;
     setBusy(true);
     try {
-      const j = await api.uploadImage(file);
-      await site?.saveAboutPatch({ image: j.url });
+      const j = await api.uploadImage(file, { thumb: false });
+      await site?.saveAboutPatch({ image: j.image_url || j.url });
       site?.notify?.('تصویر ذخیره شد');
     } catch {
       site?.notify?.('خطا در آپلود تصویر');

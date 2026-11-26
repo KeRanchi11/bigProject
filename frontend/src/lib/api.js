@@ -94,7 +94,7 @@ export const api = {
   reorder: (orders) => req('/api/admin/reorder', { method: 'POST', body: { orders } }),
   renameCategory: (from, to) => req('/api/admin/categories/rename', { method: 'POST', body: { from, to } }),
   deleteCategory: (name) => req('/api/admin/categories', { method: 'DELETE', body: { name } }),
-  uploadImage: (file) => uploadFile('/api/upload', file),
+  uploadImage: (file, opts = {}) => uploadFile('/api/upload' + (opts.thumb === false ? '?thumb=0' : ''), file),
   uploadFont: (file) => uploadFile('/api/upload-font', file),
   deleteFont: (url) => req('/api/admin/fonts', { method: 'DELETE', body: { url } }),
 };

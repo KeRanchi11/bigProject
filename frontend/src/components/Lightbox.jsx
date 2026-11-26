@@ -25,7 +25,7 @@ export default function Lightbox({ project, all, liked, count, onClose, onPrev, 
     <div className="fixed inset-0 z-[60] grid place-items-center p-4" style={{ background: 'rgba(0,0,0,.65)' }} onClick={onClose} role="dialog" aria-modal="true">
       <div className="card max-w-3xl w-full overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <div className="relative">
-          <img src={project.image} alt={project.title} className="w-full max-h-[60vh] object-contain bg-black" />
+          <img src={project.image_url || project.image} alt={project.title} decoding="async" className="w-full max-h-[60vh] object-contain bg-black" />
           <button onClick={onClose} aria-label="بستن" className="absolute top-3 left-3 card !rounded-full p-2"><X size={18} /></button>
         </div>
         <div className="pad flex flex-wrap items-center justify-between gap-3">
