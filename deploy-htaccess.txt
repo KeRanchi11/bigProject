@@ -16,6 +16,11 @@ RewriteEngine On
 RewriteRule ^(includes|config|sql)/ - [F,L]
 RewriteRule ^install\.php$ - [F,L]
 
+# Rich link previews (Open Graph) when sharing ?photo=... on WhatsApp/Telegram
+RewriteCond %{HTTP_USER_AGENT} (WhatsApp|TelegramBot|Twitterbot|facebookexternalhit|Facebot|LinkedInBot|Slackbot|Discordbot|Pinterest) [NC]
+RewriteCond %{QUERY_STRING} (?:^|&)photo=([A-Za-z0-9_-]{1,64})(?:&|$) [NC]
+RewriteRule ^(index\.html)?$ api/index.php?route=/share/%1 [L,QSA]
+
 # SPA fallback: everything that is not a file/dir/api/uploads/fonts -> index.html
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d

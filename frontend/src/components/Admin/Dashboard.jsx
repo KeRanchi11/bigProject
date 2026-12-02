@@ -1,10 +1,12 @@
-import { ChevronDown, Eye, Images, KeyRound, LogOut, Settings, Tags, Type } from 'lucide-react';
+import { Check, ChevronDown, ExternalLink, Eye, Images, KeyRound, Link2, LogOut, Settings, Tags, Type, Wand2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSiteData } from '../../context/SiteDataContext';
 import { DEFAULT_BUSINESS_TAGS } from '../../hooks/useContent';
 import { api } from '../../lib/api';
+import { copyText, getProjectShareUrl } from '../../lib/share';
 import { PALETTE_META } from '../ui/PalettePicker';
 import FileField from '../ui/FileField';
+import AiSettingsTab from './AiSettingsTab';
 import LiveEditor from './LiveEditor';
 import TagPicker from './TagPicker';
 
@@ -15,14 +17,15 @@ const ADMIN_TABS = [
   { id: 'projects', label: 'نمونه‌کارها', group: 'مدیریت و محتوا', icon: Images },
   { id: 'cats', label: 'دسته‌بندی‌ها', group: 'مدیریت و محتوا', icon: Tags },
   { id: 'fonts', label: 'فونت‌ها', group: 'مدیریت و محتوا', icon: Type },
+  { id: 'ai', label: 'طراحی هوشمند AI', group: 'تنظیمات و امنیت', icon: Wand2 },
   { id: 'settings', label: 'تنظیمات سایت', group: 'تنظیمات و امنیت', icon: Settings },
   { id: 'password', label: 'رمز عبور', group: 'تنظیمات و امنیت', icon: KeyRound },
 ];
 const TAB_GROUPS = ['مدیریت و محتوا', 'تنظیمات و امنیت'];
 
-export default function Dashboard({ content, onContent, notify, onExit }) {
+export default function Dashboard({ content, initialTab = 'live', onAiChanged, onContent, notify, onExit }) {
   const site = useSiteData();
-  const [tab, setTab] = useState('live');
+  const [tab, setTab] = useState(initialTab || 'live');
   const [navOpen, setNavOpen] = useState(false);
   const [rows, setRows] = useState([]);
   const [rowsPage, setRowsPage] = useState(1);
@@ -31,6 +34,8 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
   const [form, setForm] = useState({ title: '', category: 'نئون', image: '', featured: false, tags: [] });
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
+  const [createdShare, setCreatedShare] = useState(null);
   /* ── edit-project modal state ── */
   const [editProject, setEditProject] = useState(null);
   const [editForm, setEditForm] = useState({ title: '', category: '', image: '', thumbnail_url: '', featured: false, tags: [] });
@@ -82,6 +87,12 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
   };
 
   useEffect(() => {
+    if (initialTab && ADMIN_TABS.some((t) => t.id === initialTab)) {
+      setTab(initialTab);
+    }
+  }, [initialTab]);
+
+  useEffect(() => {
     setBrand(content.brandName || '');
     setSlogan(content.slogan || '');
     setCopyright(content.copyright || '');
@@ -109,6 +120,19 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
     load();
   }, []);
 
+  const copyShareLink = async (projectOrUrl, key = 'banner') => {
+    const url = typeof projectOrUrl === 'string' ? projectOrUrl : getProjectShareUrl(projectOrUrl);
+    if (!url) return;
+    const ok = await copyText(url);
+    if (ok) {
+      setCopiedId(key);
+      setTimeout(() => setCopiedId((prev) => (prev === key ? null : prev)), 2000);
+      notify('لینک اختصاصی تصویر کپی شد');
+    } else {
+      notify('خطا در کپی لینک');
+    }
+  };
+
   const uploadThenCreate = async (e) => {
     e.preventDefault();
     if (!form.title.trim()) { notify('عنوان لازم است'); return; }
@@ -123,7 +147,11 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
       }
       if (!image) { notify('لطفاً یک تصویر انتخاب کنید'); setBusy(false); return; }
       const category = catList.includes(form.category) ? form.category : (catList[0] || 'نئون');
-      await api.createProject({ id: 'p_' + Date.now().toString(36), title: form.title.trim(), category, image, thumbnail_url, featured: form.featured, tags: form.tags });
+      const newId = 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+      const title = form.title.trim();
+      const created = await api.createProject({ id: newId, title, category, image, thumbnail_url, featured: form.featured, tags: form.tags });
+      const shareUrl = getProjectShareUrl(created.shareCode || created.share_code || created.id || newId);
+      setCreatedShare(shareUrl ? { title, url: shareUrl } : null);
       setForm({ title: '', category, image: '', featured: false, tags: [] });
       setFile(null);
       await load();
@@ -415,8 +443,31 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
               <button className="btn-acc grow sm:grow-0 sm:min-w-[200px]" disabled={busy}>{busy ? 'در حال ذخیره…' : 'افزودن نمونه‌کار'}</button>
             </div>
           </form>
+          {createdShare && (
+            <div className="card card-pad mb-4 flex flex-wrap items-center gap-2.5 text-sm" style={{ borderColor: 'var(--acc)' }}>
+              <span className="font-bold shrink-0">لینک اختصاصی «{createdShare.title}»:</span>
+              <input
+                className="inp text-xs flex-1 min-w-[200px]"
+                dir="ltr"
+                readOnly
+                value={createdShare.url}
+                onClick={(e) => e.target.select()}
+              />
+              <button type="button" className="btn-acc !min-h-0 !py-2 !px-3.5 text-xs shrink-0" onClick={() => copyShareLink(createdShare.url, 'created')}>
+                {copiedId === 'created' ? <Check size={14} /> : <Link2 size={14} />}
+                <span>{copiedId === 'created' ? 'کپی شد' : 'کپی لینک'}</span>
+              </button>
+              <a href={createdShare.url} target="_blank" rel="noreferrer" className="btn-ghost !min-h-0 !py-2 !px-3 text-xs shrink-0">
+                <ExternalLink size={14} />
+                <span>مشاهده</span>
+              </a>
+              <button type="button" className="btn-ghost !min-h-0 !py-2 !px-2.5 text-xs shrink-0" onClick={() => setCreatedShare(null)} aria-label="بستن">✕</button>
+            </div>
+          )}
           <div className="grid-gal">
-            {rows.map((p) => (
+            {rows.map((p) => {
+              const shareUrl = getProjectShareUrl(p);
+              return (
               <div key={p.id} className="card overflow-hidden">
                 <img src={p.thumbnail_url || p.image_url || p.image} alt={p.title} loading="lazy" decoding="async" className="gal-img !h-36" />
                 <div className="p-3 text-sm grid gap-2">
@@ -437,14 +488,22 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
                       ))}
                     </div>
                   )}
-                  <div className="flex gap-2">
-                    <button className="btn-ghost !py-1 !px-2 text-xs" onClick={() => openEdit(p)}>✏️ ویرایش</button>
-                    <button className="btn-ghost !py-1 !px-2 text-xs" onClick={() => toggleFeat(p)}>{p.featured ? 'حذف از منتخب' : 'منتخب کن'}</button>
-                    <button className="btn-ghost !py-1 !px-2 text-xs" onClick={() => del(p.id)}>حذف</button>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" className="btn-ghost !min-h-0 !py-1.5 !px-2.5 text-xs" onClick={() => copyShareLink(p, p.id)}>
+                      {copiedId === p.id ? <Check size={13} style={{ color: 'var(--acc)' }} /> : <Link2 size={13} style={{ color: 'var(--acc)' }} />}
+                      <span>{copiedId === p.id ? 'کپی شد' : 'کپی لینک'}</span>
+                    </button>
+                    <a href={shareUrl} target="_blank" rel="noreferrer" className="btn-ghost !min-h-0 !py-1.5 !px-2 text-xs" title="باز کردن لینک تصویر" aria-label="باز کردن لینک تصویر">
+                      <ExternalLink size={13} />
+                    </a>
+                    <button type="button" className="btn-ghost !min-h-0 !py-1.5 !px-2 text-xs" onClick={() => openEdit(p)}>✏️ ویرایش</button>
+                    <button type="button" className="btn-ghost !min-h-0 !py-1.5 !px-2 text-xs" onClick={() => toggleFeat(p)}>{p.featured ? 'حذف از منتخب' : 'منتخب کن'}</button>
+                    <button type="button" className="btn-ghost !min-h-0 !py-1.5 !px-2 text-xs" onClick={() => del(p.id)}>حذف</button>
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           {rowsHasMore && (
@@ -497,6 +556,27 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
                   آدرس تصویر
                   <input className="inp mt-1" dir="ltr" value={editForm.image} onChange={(e) => { setEditForm({ ...editForm, image: e.target.value, thumbnail_url: '' }); setEditFile(null); }} />
                 </label>
+
+                {/* Unique Share Link */}
+                <div className="text-sm">
+                  <span>لینک اختصاصی اشتراک‌گذاری</span>
+                  <div className="flex items-center gap-2 mt-1">
+                    <input
+                      className="inp text-xs flex-1 min-w-0"
+                      dir="ltr"
+                      readOnly
+                      value={getProjectShareUrl(editProject)}
+                      onClick={(e) => e.target.select()}
+                    />
+                    <button type="button" className="btn-ghost !min-h-0 !py-2 !px-3 text-xs shrink-0" onClick={() => copyShareLink(editProject, 'modal')}>
+                      {copiedId === 'modal' ? <Check size={14} style={{ color: 'var(--acc)' }} /> : <Link2 size={14} style={{ color: 'var(--acc)' }} />}
+                      <span>{copiedId === 'modal' ? 'کپی شد' : 'کپی'}</span>
+                    </button>
+                    <a href={getProjectShareUrl(editProject)} target="_blank" rel="noreferrer" className="btn-ghost !min-h-0 !py-2 !px-2.5 text-xs shrink-0" title="باز کردن لینک تصویر" aria-label="باز کردن لینک تصویر">
+                      <ExternalLink size={14} />
+                    </a>
+                  </div>
+                </div>
 
                 {/* Upload new image */}
                 <div className="text-sm">
@@ -616,6 +696,8 @@ export default function Dashboard({ content, onContent, notify, onExit }) {
           </div>
         </>
       )}
+
+      {tab === 'ai' && <AiSettingsTab notify={notify} onChanged={onAiChanged} />}
 
       {tab === 'settings' && (
         <div className="card card-pad grid grid-cols-[minmax(0,1fr)] gap-3 max-w-xl">

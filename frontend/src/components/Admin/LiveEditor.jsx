@@ -11,6 +11,7 @@ import Header from '../Header';
 import Hero from '../Hero';
 import Lightbox from '../Lightbox';
 import PriceCalculator from '../PriceCalculator';
+import SignDesigner from '../SignDesigner';
 
 const PREVIEW_PAGES = [
   ['home', 'صفحه اصلی'],
@@ -112,6 +113,11 @@ export default function LiveEditor() {
                   notify={notify}
                   categories={content.categories}
                 />
+                <SignDesigner
+                  aiStatus={{ enabled: true, configured: true }}
+                  whatsapp={content.whatsapp}
+                  notify={notify}
+                />
                 <About />
                 <Contact notify={notify} />
               </main>
@@ -142,6 +148,7 @@ export default function LiveEditor() {
               onNext={() => step(-1)}
               onLike={() => selected && likes.toggle(selected, selected.likes)}
               whatsapp={content.whatsapp}
+              notify={notify}
             />
           </div>
         </LiveEditProvider>

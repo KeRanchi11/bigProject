@@ -17,6 +17,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/validators.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/upload.php';
+require_once __DIR__ . '/ai.php';
 
 // Same-origin only: reflect Origin solely for local Vite dev, never "*".
 $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');

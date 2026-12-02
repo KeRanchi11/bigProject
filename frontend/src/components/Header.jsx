@@ -6,6 +6,7 @@ import PalettePicker from './ui/PalettePicker';
 
 const NAV_ITEMS = [
   ['gallery', 'nav.gallery', 'نمونه‌کارها'],
+  ['ai-design', 'nav.aiDesign', 'طراحی هوشمند'],
   ['about', 'nav.about', 'درباره ما'],
   ['contact', 'nav.contact', 'تماس'],
   ['price', 'nav.price', 'محاسبه قیمت'],
@@ -41,7 +42,7 @@ export default function Header({ content, themeProps, onNav, onAdmin, isPreview 
   return (
     <header className={'site-header' + (scrolled ? ' scrolled' : '') + (isPreview ? ' !static' : '')}>
       <div className="wrap flex items-center justify-between py-3 gap-3">
-        <EditSafe type="button" onClick={() => go('top')} className="flex items-center gap-2 font-extrabold text-lg cursor-pointer">
+        <EditSafe type="button" onClick={() => go('top')} className="flex items-center gap-2 font-extrabold text-lg cursor-pointer shrink-0">
           {content.logoUrl
             ? <img src={content.logoUrl} alt={content.brandName} className="h-9 w-auto max-w-[180px] object-contain" />
             : <span className="grid place-items-center h-9 w-9 rounded-xl btn-acc"><Sparkles size={19} /></span>}
@@ -53,16 +54,16 @@ export default function Header({ content, themeProps, onNav, onAdmin, isPreview 
             />
           )}
         </EditSafe>
-        <nav className="hidden md:flex items-center gap-5 text-[15px]" aria-label="منوی اصلی">
+        <nav className="hidden md:flex items-center gap-3.5 lg:gap-5 text-[14px] lg:text-[15px] whitespace-nowrap" aria-label="منوی اصلی">
           {NAV_ITEMS.map(([id, textKey, def]) => (
             <EditSafe key={id} type="button" onClick={() => go(id)} className="mut hover:text-[var(--ink)] cursor-pointer">
               <EditableText textKey={textKey} fallback={def} />
             </EditSafe>
           ))}
         </nav>
-        <div className="hidden md:flex items-center gap-2">
+        <div className="hidden md:flex items-center gap-2 shrink-0">
           <PalettePicker theme={themeProps.theme} toggleTheme={themeProps.toggleTheme} />
-          <EditSafe type="button" className="btn-acc" onClick={() => go('contact')}>
+          <EditSafe type="button" className="btn-acc whitespace-nowrap shrink-0" onClick={() => go('contact')}>
             <EditableText
               value={content.headerCta}
               fallback="مشاوره رایگان"

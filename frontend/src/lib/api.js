@@ -97,4 +97,12 @@ export const api = {
   uploadImage: (file, opts = {}) => uploadFile('/api/upload' + (opts.thumb === false ? '?thumb=0' : ''), file),
   uploadFont: (file) => uploadFile('/api/upload-font', file),
   deleteFont: (url) => req('/api/admin/fonts', { method: 'DELETE', body: { url } }),
+  aiStatus: () => req('/api/ai/status'),
+  aiGenerate: (obj) => req('/api/ai/generate', { method: 'POST', body: obj }),
+  getAiSettings: () => req('/api/admin/ai-settings'),
+  saveAiSettings: (obj) => req('/api/admin/ai-settings', { method: 'PUT', body: obj }),
+  importAiKeyFile: (file, target = 'primary') => uploadFile('/api/admin/ai-settings/import-key?target=' + encodeURIComponent(target), file),
+  importAiKeyText: (rawText, target = 'primary') => req('/api/admin/ai-settings/import-key', { method: 'POST', body: { rawText, target } }),
+  testAiSettings: (obj = {}) => req('/api/admin/ai-settings/test', { method: 'POST', body: obj }),
+  fetchAiModels: (obj = {}) => req('/api/admin/ai-settings/models', { method: 'POST', body: obj }),
 };

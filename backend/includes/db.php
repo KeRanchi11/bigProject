@@ -3,7 +3,7 @@
 // PHP 8.1 compatible.
 declare(strict_types=1);
 
-const SCHEMA_VERSION = '1.2.0';
+const SCHEMA_VERSION = '1.5.0';
 
 function schema_storage_dir(): string {
   $dir = __DIR__ . '/../storage';
@@ -132,6 +132,9 @@ function db_init_tables(): void {
   migrate_likes_ip_once();
   migrate_projects_thumbnail_once();
   migrate_projects_perf_once();
+  migrate_projects_share_code_once();
+  migrate_ai_settings_once();
+  migrate_ai_settings_v2_once();
 }
 
 // One-time, non-destructive: copy About texts into the dedicated table on first run.
@@ -260,6 +263,102 @@ function migrate_projects_perf_once(): void {
   } catch (Throwable $e) {}
 }
 
+function generate_unique_share_code(PDO $db): string {
+  $chk = $db->prepare('SELECT 1 FROM projects WHERE share_code = ? OR id = ? LIMIT 1');
+  for ($i = 0; $i < 16; $i++) {
+    $code = bin2hex(random_bytes(5));
+    $chk->execute([$code, $code]);
+    if (!$chk->fetch()) return $code;
+  }
+  return bin2hex(random_bytes(8));
+}
+
+// One-time, non-destructive: give every project (old and new) a unique share_code permalink.
+function migrate_projects_share_code_once(): void {
+  try {
+    $db = pdo();
+    $cols = $db->query("SHOW COLUMNS FROM projects LIKE 'share_code'")->fetchAll();
+    if (empty($cols)) {
+      $db->exec("ALTER TABLE projects ADD COLUMN share_code VARCHAR(32) NULL AFTER id");
+    }
+    $idx = $db->prepare("SHOW INDEX FROM projects WHERE Key_name = ?");
+    $idx->execute(['uq_projects_share_code']);
+    if (empty($idx->fetchAll())) {
+      $db->exec("ALTER TABLE projects ADD UNIQUE INDEX uq_projects_share_code (share_code)");
+    }
+    $rows = $db->query("SELECT id FROM projects WHERE share_code IS NULL OR share_code = ''")->fetchAll();
+    if (!empty($rows)) {
+      $upd = $db->prepare('UPDATE projects SET share_code = ? WHERE id = ?');
+      foreach ($rows as $row) {
+        $upd->execute([generate_unique_share_code($db), (string)$row['id']]);
+      }
+    }
+  } catch (Throwable $e) {}
+}
+
+// One-time, non-destructive: initialize singleton row in ai_settings (without any hardcoded API key).
+function migrate_ai_settings_once(): void {
+  try {
+    $db = pdo();
+    $n = (int)$db->query('SELECT COUNT(*) AS c FROM ai_settings')->fetch()['c'];
+    if ($n > 0) return;
+    $defaultPrompt = 'طراحی رئال و حرفه‌ای تابلوی تبلیغاتی قابل ساخت در کارگاه تابلوسازی ملکی با جزئیات دقیق نورپردازی، متریال باکیفیت و نصب واقعی روی نما یا فضای داخلی.';
+    $ins = $db->prepare("INSERT INTO ai_settings (id, enabled, provider, model, base_url, api_key_enc, api_key_hint, extra_headers_json, extra_body_json, custom_request_template, secondary_api_key_enc, secondary_extra_body_json, system_prompt, daily_limit) VALUES (1, 1, 'gemini', 'gemini-2.5-flash-image', '', '', '', '', '', '', '', '', ?, 20)");
+    $ins->execute([$defaultPrompt]);
+  } catch (Throwable $e) {}
+}
+
+// One-time, non-destructive: extend ai_settings for provider-agnostic protocols, reasoning/multimodal outputs, custom templates, and pipelines.
+function migrate_ai_settings_v2_once(): void {
+  try {
+    $db = pdo();
+    $db->exec("ALTER TABLE ai_settings MODIFY COLUMN provider VARCHAR(100) NOT NULL DEFAULT 'gemini', MODIFY COLUMN model VARCHAR(200) NOT NULL DEFAULT ''");
+    $cols = [
+      'protocol' => "VARCHAR(40) NOT NULL DEFAULT 'gemini_native' AFTER provider",
+      'capability_mode' => "VARCHAR(40) NOT NULL DEFAULT 'auto' AFTER protocol",
+      'allow_no_key' => "TINYINT(1) NOT NULL DEFAULT 0 AFTER api_key_hint",
+      'auth_header' => "VARCHAR(100) NOT NULL DEFAULT '' AFTER allow_no_key",
+      'auth_prefix' => "VARCHAR(40) NOT NULL DEFAULT '' AFTER auth_header",
+      'ref_mode' => "VARCHAR(40) NOT NULL DEFAULT 'auto' AFTER auth_prefix",
+      'extra_headers_json' => "TEXT NOT NULL AFTER ref_mode",
+      'extra_body_json' => "TEXT NOT NULL AFTER extra_headers_json",
+      'custom_request_template' => "LONGTEXT NOT NULL AFTER extra_body_json",
+      'custom_image_path' => "VARCHAR(255) NOT NULL DEFAULT '' AFTER custom_request_template",
+      'custom_text_path' => "VARCHAR(255) NOT NULL DEFAULT '' AFTER custom_image_path",
+      'secondary_enabled' => "TINYINT(1) NOT NULL DEFAULT 0 AFTER custom_text_path",
+      'secondary_provider' => "VARCHAR(100) NOT NULL DEFAULT '' AFTER secondary_enabled",
+      'secondary_protocol' => "VARCHAR(40) NOT NULL DEFAULT 'openai_images' AFTER secondary_provider",
+      'secondary_model' => "VARCHAR(200) NOT NULL DEFAULT '' AFTER secondary_protocol",
+      'secondary_base_url' => "VARCHAR(500) NOT NULL DEFAULT '' AFTER secondary_model",
+      'secondary_api_key_enc' => "TEXT NOT NULL AFTER secondary_base_url",
+      'secondary_api_key_hint' => "VARCHAR(32) NOT NULL DEFAULT '' AFTER secondary_api_key_enc",
+      'secondary_auth_header' => "VARCHAR(100) NOT NULL DEFAULT '' AFTER secondary_api_key_hint",
+      'secondary_auth_prefix' => "VARCHAR(40) NOT NULL DEFAULT '' AFTER secondary_auth_header",
+      'secondary_ref_mode' => "VARCHAR(40) NOT NULL DEFAULT 'auto' AFTER secondary_auth_prefix",
+      'secondary_extra_body_json' => "TEXT NOT NULL AFTER secondary_ref_mode",
+    ];
+    $addedProtocol = false;
+    foreach ($cols as $name => $def) {
+      $st = $db->query("SHOW COLUMNS FROM ai_settings LIKE " . $db->quote($name))->fetchAll();
+      if (empty($st)) {
+        $db->exec("ALTER TABLE ai_settings ADD COLUMN `$name` $def");
+        if ($name === 'protocol') $addedProtocol = true;
+      }
+    }
+    if ($addedProtocol) {
+      $row = $db->query('SELECT provider FROM ai_settings WHERE id = 1')->fetch();
+      $prov = strtolower((string)($row['provider'] ?? ''));
+      $proto = match ($prov) {
+        'openai' => 'openai_images',
+        'openrouter' => 'openai_chat',
+        default => 'gemini_native',
+      };
+      $up = $db->prepare('UPDATE ai_settings SET protocol = ? WHERE id = 1');
+      $up->execute([$proto]);
+    }
+  } catch (Throwable $e) {}
+}
+
 function inline_schema(): string {
   return <<<SQL
 CREATE TABLE IF NOT EXISTS admins (
@@ -270,6 +369,7 @@ CREATE TABLE IF NOT EXISTS admins (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS projects (
   id VARCHAR(64) PRIMARY KEY,
+  share_code VARCHAR(32) NULL,
   title VARCHAR(255) NOT NULL,
   category VARCHAR(100) NOT NULL DEFAULT 'نئون',
   image TEXT NOT NULL,
@@ -284,6 +384,7 @@ CREATE TABLE IF NOT EXISTS projects (
   likes_count INT UNSIGNED NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE INDEX uq_projects_share_code (share_code),
   INDEX idx_category (category),
   INDEX idx_featured (featured),
   INDEX idx_sort (sort_order),
@@ -363,6 +464,41 @@ CREATE TABLE IF NOT EXISTS footer_content (
   map_link TEXT NOT NULL,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT chk_footer_single CHECK (id = 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS ai_settings (
+  id TINYINT UNSIGNED PRIMARY KEY,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  provider VARCHAR(100) NOT NULL DEFAULT 'gemini',
+  protocol VARCHAR(40) NOT NULL DEFAULT 'gemini_native',
+  capability_mode VARCHAR(40) NOT NULL DEFAULT 'auto',
+  model VARCHAR(200) NOT NULL DEFAULT 'gemini-2.5-flash-image',
+  base_url VARCHAR(500) NOT NULL DEFAULT '',
+  api_key_enc TEXT NOT NULL,
+  api_key_hint VARCHAR(32) NOT NULL DEFAULT '',
+  allow_no_key TINYINT(1) NOT NULL DEFAULT 0,
+  auth_header VARCHAR(100) NOT NULL DEFAULT '',
+  auth_prefix VARCHAR(40) NOT NULL DEFAULT '',
+  ref_mode VARCHAR(40) NOT NULL DEFAULT 'auto',
+  extra_headers_json TEXT NOT NULL,
+  extra_body_json TEXT NOT NULL,
+  custom_request_template LONGTEXT NOT NULL,
+  custom_image_path VARCHAR(255) NOT NULL DEFAULT '',
+  custom_text_path VARCHAR(255) NOT NULL DEFAULT '',
+  secondary_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  secondary_provider VARCHAR(100) NOT NULL DEFAULT '',
+  secondary_protocol VARCHAR(40) NOT NULL DEFAULT 'openai_images',
+  secondary_model VARCHAR(200) NOT NULL DEFAULT '',
+  secondary_base_url VARCHAR(500) NOT NULL DEFAULT '',
+  secondary_api_key_enc TEXT NOT NULL,
+  secondary_api_key_hint VARCHAR(32) NOT NULL DEFAULT '',
+  secondary_auth_header VARCHAR(100) NOT NULL DEFAULT '',
+  secondary_auth_prefix VARCHAR(40) NOT NULL DEFAULT '',
+  secondary_ref_mode VARCHAR(40) NOT NULL DEFAULT 'auto',
+  secondary_extra_body_json TEXT NOT NULL,
+  system_prompt TEXT NOT NULL,
+  daily_limit INT UNSIGNED NOT NULL DEFAULT 20,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT chk_ai_single CHECK (id = 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 SQL;
 }

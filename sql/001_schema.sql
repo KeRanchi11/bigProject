@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS admins (
 
 CREATE TABLE IF NOT EXISTS projects (
   id VARCHAR(64) PRIMARY KEY,
+  share_code VARCHAR(32) NULL,
   title VARCHAR(255) NOT NULL,
   category VARCHAR(100) NOT NULL DEFAULT 'نئون',
   image TEXT NOT NULL,
@@ -25,6 +26,7 @@ CREATE TABLE IF NOT EXISTS projects (
   likes_count INT UNSIGNED NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE INDEX uq_projects_share_code (share_code),
   INDEX idx_category (category),
   INDEX idx_featured (featured),
   INDEX idx_sort (sort_order),
@@ -116,4 +118,41 @@ CREATE TABLE IF NOT EXISTS footer_content (
   map_link TEXT NOT NULL,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT chk_footer_single CHECK (id = 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Dedicated single-row table for AI Sign Designer configuration (backend-only, never exposed publicly).
+CREATE TABLE IF NOT EXISTS ai_settings (
+  id TINYINT UNSIGNED PRIMARY KEY,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  provider VARCHAR(100) NOT NULL DEFAULT 'gemini',
+  protocol VARCHAR(40) NOT NULL DEFAULT 'gemini_native',
+  capability_mode VARCHAR(40) NOT NULL DEFAULT 'auto',
+  model VARCHAR(200) NOT NULL DEFAULT 'gemini-2.5-flash-image',
+  base_url VARCHAR(500) NOT NULL DEFAULT '',
+  api_key_enc TEXT NOT NULL,
+  api_key_hint VARCHAR(32) NOT NULL DEFAULT '',
+  allow_no_key TINYINT(1) NOT NULL DEFAULT 0,
+  auth_header VARCHAR(100) NOT NULL DEFAULT '',
+  auth_prefix VARCHAR(40) NOT NULL DEFAULT '',
+  ref_mode VARCHAR(40) NOT NULL DEFAULT 'auto',
+  extra_headers_json TEXT NOT NULL,
+  extra_body_json TEXT NOT NULL,
+  custom_request_template LONGTEXT NOT NULL,
+  custom_image_path VARCHAR(255) NOT NULL DEFAULT '',
+  custom_text_path VARCHAR(255) NOT NULL DEFAULT '',
+  secondary_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  secondary_provider VARCHAR(100) NOT NULL DEFAULT '',
+  secondary_protocol VARCHAR(40) NOT NULL DEFAULT 'openai_images',
+  secondary_model VARCHAR(200) NOT NULL DEFAULT '',
+  secondary_base_url VARCHAR(500) NOT NULL DEFAULT '',
+  secondary_api_key_enc TEXT NOT NULL,
+  secondary_api_key_hint VARCHAR(32) NOT NULL DEFAULT '',
+  secondary_auth_header VARCHAR(100) NOT NULL DEFAULT '',
+  secondary_auth_prefix VARCHAR(40) NOT NULL DEFAULT '',
+  secondary_ref_mode VARCHAR(40) NOT NULL DEFAULT 'auto',
+  secondary_extra_body_json TEXT NOT NULL,
+  system_prompt TEXT NOT NULL,
+  daily_limit INT UNSIGNED NOT NULL DEFAULT 20,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT chk_ai_single CHECK (id = 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

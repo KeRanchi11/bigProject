@@ -17,6 +17,7 @@ function route_key(string $method, string $path): string {
   if ($path === '/csrf') return 'GET /csrf';
   if ($path === '/projects') return $method . ' /projects';
   if (preg_match('#^/projects/([^/]+)$#u', $path, $m)) return $method . ' /projects_one';
+  if ($method === 'GET' && preg_match('#^/share/([^/]+)$#u', $path)) return 'GET /share_one';
   if ($path === '/likes') return $method . ' /likes';
   if ($path === '/me/likes') return 'GET /me/likes';
   if ($path === '/content') return $method . ' /content';
@@ -36,6 +37,12 @@ function route_key(string $method, string $path): string {
   if ($path === '/contact') return $method . ' /contact';
   if ($path === '/hero') return $method . ' /hero';
   if ($path === '/footer') return $method . ' /footer';
+  if ($path === '/ai/status') return 'GET /ai/status';
+  if ($path === '/ai/generate') return 'POST /ai/generate';
+  if ($path === '/admin/ai-settings') return $method . ' /admin/ai-settings';
+  if ($path === '/admin/ai-settings/import-key') return 'POST /admin/ai-settings/import-key';
+  if ($path === '/admin/ai-settings/test') return 'POST /admin/ai-settings/test';
+  if ($path === '/admin/ai-settings/models') return 'POST /admin/ai-settings/models';
   return $method . ' ' . $path;
 }
 
@@ -60,8 +67,11 @@ function project_row_to_api(array $r): array {
   }
   $img = (string)$r['image'];
   $thumb = !empty($r['thumbnail_url']) ? (string)$r['thumbnail_url'] : $img;
+  $shareCode = !empty($r['share_code']) ? (string)$r['share_code'] : (string)$r['id'];
   return [
     'id' => (string)$r['id'],
+    'share_code' => $shareCode,
+    'shareCode' => $shareCode,
     'title' => (string)$r['title'],
     'category' => (string)$r['category'],
     'image' => $img,
@@ -79,6 +89,96 @@ function project_row_to_api(array $r): array {
     'sortOrder' => (int)($r['sort_order'] ?? 0),
     'createdAt' => (string)($r['created_at'] ?? ''),
   ];
+}
+
+function find_project_by_identifier(PDO $db, string $identifier): ?array {
+  $st = $db->prepare('SELECT p.*, p.likes_count AS likes FROM projects p WHERE p.share_code = ? LIMIT 1');
+  $st->execute([$identifier]);
+  $r = $st->fetch();
+  if ($r) return $r;
+  $st = $db->prepare('SELECT p.*, p.likes_count AS likes FROM projects p WHERE p.id = ? LIMIT 1');
+  $st->execute([$identifier]);
+  $r = $st->fetch();
+  return $r ?: null;
+}
+
+function dynamic_site_base_url(): string {
+  $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https')
+    || ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443);
+  $scheme = $https ? 'https' : 'http';
+  $rawHost = (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
+  $host = preg_match('/^[A-Za-z0-9.\-:\[\]]+$/', $rawHost) ? $rawHost : 'localhost';
+  $scriptName = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
+  $pos = strpos($scriptName, '/api');
+  $basePath = $pos !== false ? substr($scriptName, 0, $pos) : '';
+  if ($basePath === '/') $basePath = '';
+  return $scheme . '://' . $host . $basePath;
+}
+
+function render_share_html(string $identifier): void {
+  $baseUrl = dynamic_site_base_url();
+  $esc = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+  $db = pdo();
+  $brand = 'تابلوسازی ملکی';
+  try {
+    $bRow = $db->query("SELECT `value` FROM site_content WHERE `key` = 'brandName' LIMIT 1")->fetch();
+    if ($bRow && trim((string)$bRow['value']) !== '') {
+      $brand = trim((string)$bRow['value']);
+    }
+  } catch (Throwable $e) {}
+
+  $r = valid_project_id($identifier) ? find_project_by_identifier($db, $identifier) : null;
+  header('Content-Type: text/html; charset=utf-8');
+  header('X-Content-Type-Options: nosniff');
+  if (!$r) {
+    http_response_code(404);
+    $home = $esc($baseUrl . '/');
+    $bEsc = $esc($brand);
+    echo "<!doctype html><html lang=\"fa\" dir=\"rtl\"><head><meta charset=\"utf-8\" /><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\" /><title>تصویر پیدا نشد — {$bEsc}</title></head><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#111;color:#f5f5f5;font-family:Tahoma,sans-serif;text-align:center;padding:24px\"><div><h1 style=\"font-size:20px;margin:0 0 12px\">تصویر مورد نظر پیدا نشد</h1><a href=\"{$home}\" style=\"color:#f59e0b;text-decoration:none;font-weight:bold\">بازگشت به {$bEsc}</a></div></body></html>";
+    exit;
+  }
+
+  $shareCode = !empty($r['share_code']) ? (string)$r['share_code'] : (string)$r['id'];
+  $title = (string)$r['title'];
+  $category = (string)($r['category'] ?? '');
+  $rawImg = (string)$r['image'];
+  $imgUrl = preg_match('#^https?://#i', $rawImg)
+    ? $rawImg
+    : $baseUrl . (str_starts_with($rawImg, '/') ? $rawImg : '/' . $rawImg);
+  $targetUrl = $baseUrl . '/?photo=' . rawurlencode($shareCode);
+  $desc = $category !== '' ? "{$category} — {$brand}" : $brand;
+
+  $eTitle = $esc("{$title} — {$brand}");
+  $eRawTitle = $esc($title);
+  $eDesc = $esc($desc);
+  $eImg = $esc($imgUrl);
+  $eUrl = $esc($targetUrl);
+  $eBrand = $esc($brand);
+
+  echo "<!doctype html><html lang=\"fa\" dir=\"rtl\"><head><meta charset=\"utf-8\" /><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\" />"
+    . "<title>{$eTitle}</title>"
+    . "<meta name=\"description\" content=\"{$eDesc}\" />"
+    . "<meta property=\"og:type\" content=\"website\" />"
+    . "<meta property=\"og:title\" content=\"{$eTitle}\" />"
+    . "<meta property=\"og:description\" content=\"{$eDesc}\" />"
+    . "<meta property=\"og:image\" content=\"{$eImg}\" />"
+    . "<meta property=\"og:url\" content=\"{$eUrl}\" />"
+    . "<meta name=\"twitter:card\" content=\"summary_large_image\" />"
+    . "<meta name=\"twitter:title\" content=\"{$eTitle}\" />"
+    . "<meta name=\"twitter:description\" content=\"{$eDesc}\" />"
+    . "<meta name=\"twitter:image\" content=\"{$eImg}\" />"
+    . "<link rel=\"canonical\" href=\"{$eUrl}\" />"
+    . "</head><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#12100e;color:#f7f2ec;font-family:Tahoma,sans-serif;padding:20px\">"
+    . "<main style=\"max-width:720px;width:100%;background:#1b1714;border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden\">"
+    . "<img src=\"{$eImg}\" alt=\"{$eRawTitle}\" style=\"width:100%;max-height:70vh;object-fit:contain;display:block;background:#000\" />"
+    . "<div style=\"padding:16px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px\">"
+    . "<div><h1 style=\"margin:0;font-size:18px\">{$eRawTitle}</h1><p style=\"margin:6px 0 0;color:#b8ada2;font-size:13px\">{$eDesc}</p></div>"
+    . "<a id=\"open-link\" href=\"{$eUrl}\" style=\"background:#f59e0b;color:#14100c;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:bold;font-size:14px\">مشاهده در {$eBrand}</a>"
+    . "</div></main>"
+    . "<script>if(!/WhatsApp|Telegram|Twitterbot|facebookexternalhit|Facebot|LinkedInBot|Slackbot|Discordbot|Pinterest/i.test(navigator.userAgent)){window.location.replace(document.getElementById('open-link').href);}</script>"
+    . "</body></html>";
+  exit;
 }
 
 try {
@@ -142,11 +242,15 @@ try {
     $id = clean_str($m[1] ?? '', 64);
     if (!valid_project_id($id)) json_err('invalid_id', 400);
     $db = pdo();
-    $st = $db->prepare('SELECT p.*, p.likes_count AS likes FROM projects p WHERE p.id = ?');
-    $st->execute([$id]);
-    $r = $st->fetch();
+    $r = find_project_by_identifier($db, $id);
     if (!$r) json_err('not_found', 404);
     json_ok(['project' => project_row_to_api($r)]);
+  }
+
+  if ($rk === 'GET /share_one') {
+    preg_match('#^/share/([^/]+)$#u', $path, $m);
+    $id = clean_str($m[1] ?? '', 64);
+    render_share_html($id);
   }
 
   if ($rk === 'GET /likes' || $rk === 'POST /likes') {
@@ -232,6 +336,39 @@ try {
     $out = [];
     foreach ($rows as $r) $out[$r['key']] = $r['value'];
     json_ok(['content' => $out]);
+  }
+
+  // ---- AI Sign Designer (public status + generation) ----
+  if ($rk === 'GET /ai/status') {
+    $db = pdo();
+    $row = ai_get_settings_row($db);
+    json_ok([
+      'enabled' => (int)($row['enabled'] ?? 1) === 1,
+      'configured' => ai_is_configured_row($row),
+      'maxReferences' => AI_MAX_REFERENCES,
+      'dailyLimit' => (int)($row['daily_limit'] ?? 20),
+    ]);
+  }
+
+  if ($rk === 'POST /ai/generate') {
+    @set_time_limit(110);
+    $db = pdo();
+    $row = ai_get_settings_row($db);
+    if ((int)($row['enabled'] ?? 1) !== 1) json_err('ai_disabled', 503);
+    if (!ai_is_configured_row($row)) json_err('ai_not_configured', 503);
+    $b = read_json_body();
+    $prompt = clean_str($b['prompt'] ?? '', 1500);
+    if (mb_strlen($prompt) < 3) json_err('prompt_required', 400);
+    if (!is_admin()) {
+      $ip = get_client_ip();
+      if (!rate_limit("ai_burst:$ip", 6, 60)) json_err('rate_limited', 429, ['retryAfter' => 60]);
+      $daily = (int)($row['daily_limit'] ?? 20);
+      if ($daily > 0 && !rate_limit("ai_daily:$ip", $daily, 86400)) {
+        json_err('ai_daily_limit', 429, ['retryAfter' => 86400]);
+      }
+    }
+    $res = ai_generate_sign_design($db, $b);
+    json_ok($res);
   }
 
   // ---- admin auth ----
@@ -355,11 +492,15 @@ try {
     if (!valid_project_id($id)) $id = bin2hex(random_bytes(8));
     $tags = clean_tags($b['tags'] ?? null);
     $db = pdo();
-    $st = $db->prepare('INSERT INTO projects (id, title, category, image, thumbnail_url, portrait, featured, tags, lat, lng, address, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE title=VALUES(title), category=VALUES(category), image=VALUES(image), thumbnail_url=VALUES(thumbnail_url), portrait=VALUES(portrait), featured=VALUES(featured), tags=VALUES(tags), lat=VALUES(lat), lng=VALUES(lng), address=VALUES(address), sort_order=VALUES(sort_order)');
-    $st->execute([$id, $title, $cat, $img, $thumbVal, as_bool($b['portrait'] ?? 0), as_bool($b['featured'] ?? 0), $tags,
+    $shareCode = generate_unique_share_code($db);
+    $st = $db->prepare('INSERT INTO projects (id, share_code, title, category, image, thumbnail_url, portrait, featured, tags, lat, lng, address, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE share_code=COALESCE(NULLIF(share_code, \'\'), VALUES(share_code)), title=VALUES(title), category=VALUES(category), image=VALUES(image), thumbnail_url=VALUES(thumbnail_url), portrait=VALUES(portrait), featured=VALUES(featured), tags=VALUES(tags), lat=VALUES(lat), lng=VALUES(lng), address=VALUES(address), sort_order=VALUES(sort_order)');
+    $st->execute([$id, $shareCode, $title, $cat, $img, $thumbVal, as_bool($b['portrait'] ?? 0), as_bool($b['featured'] ?? 0), $tags,
       isset($b['lat']) ? (float)$b['lat'] : null, isset($b['lng']) ? (float)$b['lng'] : null,
       clean_str($b['address'] ?? '', 500), (int)($b['sortOrder'] ?? 0)]);
-    json_ok(['success' => true, 'id' => $id]);
+    $scQ = $db->prepare('SELECT share_code FROM projects WHERE id = ? LIMIT 1');
+    $scQ->execute([$id]);
+    $savedShareCode = (string)($scQ->fetchColumn() ?: $shareCode);
+    json_ok(['success' => true, 'id' => $id, 'share_code' => $savedShareCode, 'shareCode' => $savedShareCode]);
   }
 
   if ($rk === 'PUT /admin/projects_one' || $rk === 'DELETE /admin/projects_one') {
@@ -368,7 +509,7 @@ try {
     $id = clean_str($m[1] ?? '', 64);
     if (!valid_project_id($id)) json_err('invalid_id', 400);
     $db = pdo();
-    $oldQ = $db->prepare('SELECT image, thumbnail_url FROM projects WHERE id = ?');
+    $oldQ = $db->prepare('SELECT image, thumbnail_url, share_code FROM projects WHERE id = ?');
     $oldQ->execute([$id]);
     $oldRow = $oldQ->fetch();
     if ($method === 'DELETE') {
@@ -415,6 +556,12 @@ try {
     }
     if (array_key_exists('lat', $b)) { $fields[] = 'lat = ?'; $args[] = $b['lat'] === null ? null : (float)$b['lat']; }
     if (array_key_exists('lng', $b)) { $fields[] = 'lng = ?'; $args[] = $b['lng'] === null ? null : (float)$b['lng']; }
+    $savedShareCode = $oldRow && !empty($oldRow['share_code']) ? (string)$oldRow['share_code'] : '';
+    if ($oldRow && $savedShareCode === '') {
+      $savedShareCode = generate_unique_share_code($db);
+      $fields[] = 'share_code = ?';
+      $args[] = $savedShareCode;
+    }
     if (!$fields) json_err('empty', 400);
     $args[] = $id;
     $st = $db->prepare('UPDATE projects SET ' . implode(', ', $fields) . ' WHERE id = ?');
@@ -424,7 +571,7 @@ try {
       $ref->execute([$oldRow['image']]);
       if (!$ref->fetch()) delete_uploaded_image((string)$oldRow['image']);
     }
-    json_ok(['success' => true]);
+    json_ok(['success' => true, 'share_code' => $savedShareCode ?: $id, 'shareCode' => $savedShareCode ?: $id]);
   }
 
   if ($rk === 'POST /admin/reorder') {
@@ -625,6 +772,120 @@ try {
     $f = fonts_dir() . '/' . $base;
     if (is_file($f)) @unlink($f);
     json_ok(['success' => true]);
+  }
+
+  // ---- Admin AI Settings (simple image-generation config, encrypted key) ----
+  if ($rk === 'GET /admin/ai-settings') {
+    require_admin();
+    $db = pdo();
+    json_ok(['settings' => ai_settings_for_admin(ai_get_settings_row($db))]);
+  }
+
+  if ($rk === 'PUT /admin/ai-settings') {
+    require_admin();
+    $b = read_json_body();
+    if (!is_array($b)) json_err('invalid', 400);
+    $db = pdo();
+    $cur = ai_get_settings_row($db);
+
+    $enabled = array_key_exists('enabled', $b) ? as_bool($b['enabled']) : (int)($cur['enabled'] ?? 1);
+    $protocol = array_key_exists('protocol', $b) ? clean_str((string)$b['protocol'], 40) : (string)($cur['protocol'] ?? 'openai_images');
+    if (!in_array($protocol, AI_PROTOCOLS, true)) json_err('invalid_protocol', 400);
+    $model = array_key_exists('model', $b) ? clean_str((string)$b['model'], 200) : (string)($cur['model'] ?? '');
+
+    $baseUrl = (string)($cur['base_url'] ?? '');
+    if (array_key_exists('baseUrl', $b)) {
+      $rawBase = trim((string)$b['baseUrl']);
+      $baseUrl = $rawBase === '' ? '' : rtrim(clean_url($rawBase, 500), '/');
+      if ($rawBase !== '' && $baseUrl === '') json_err('invalid_base_url', 400);
+    }
+
+    $dailyLimit = array_key_exists('dailyLimit', $b) ? page_int($b['dailyLimit'], 20, 0, 1000) : (int)($cur['daily_limit'] ?? 20);
+    if (array_key_exists('dailyLimit', $b) && (int)$b['dailyLimit'] === 0) $dailyLimit = 0;
+
+    $enc = (string)($cur['api_key_enc'] ?? '');
+    $hint = (string)($cur['api_key_hint'] ?? '');
+    if (!empty($b['clearKey'])) {
+      $enc = '';
+      $hint = '';
+    } elseif (array_key_exists('apiKey', $b) && trim((string)$b['apiKey']) !== '') {
+      $rawKey = trim((string)$b['apiKey']);
+      if (!ai_valid_api_key($rawKey)) json_err('invalid_api_key', 400);
+      $enc = ai_encrypt_key($rawKey);
+      $hint = ai_mask_key($rawKey);
+    }
+
+    $st = $db->prepare("INSERT INTO ai_settings (id, enabled, provider, protocol, capability_mode, model, base_url, api_key_enc, api_key_hint, extra_headers_json, extra_body_json, custom_request_template, secondary_api_key_enc, secondary_extra_body_json, system_prompt, daily_limit) VALUES (1, ?, 'custom', ?, 'image', ?, ?, ?, ?, '', '', '', '', '', '', ?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled), protocol=VALUES(protocol), capability_mode='image', model=VALUES(model), base_url=VALUES(base_url), api_key_enc=VALUES(api_key_enc), api_key_hint=VALUES(api_key_hint), daily_limit=VALUES(daily_limit)");
+    $st->execute([$enabled, $protocol, $model, $baseUrl, $enc, $hint, $dailyLimit]);
+    json_ok(['success' => true, 'settings' => ai_settings_for_admin(ai_get_settings_row($db))]);
+  }
+
+  if ($rk === 'POST /admin/ai-settings/import-key') {
+    require_admin();
+    $rawText = '';
+    if (!empty($_FILES['file'])) {
+      $f = $_FILES['file'];
+      if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) json_err('upload_failed', 400);
+      if (($f['size'] ?? 0) > 65536) json_err('too_large', 413);
+      $tmp = (string)($f['tmp_name'] ?? '');
+      if ($tmp === '' || !is_file($tmp) || !is_uploaded_file($tmp)) json_err('upload_failed', 400);
+      $rawText = (string)file_get_contents($tmp);
+      @unlink($tmp);
+    } else {
+      $b = read_json_body();
+      $rawText = (string)($b['rawText'] ?? '');
+    }
+    $parsed = ai_parse_imported_key($rawText);
+    $db = pdo();
+    $cur = ai_get_settings_row($db);
+    $hasExisting = trim((string)($cur['model'] ?? '')) !== '' || trim((string)($cur['base_url'] ?? '')) !== '';
+    $protocol = ($parsed['protocol'] && !$hasExisting) ? $parsed['protocol'] : (string)($cur['protocol'] ?? ($parsed['protocol'] ?: 'openai_images'));
+    if (!in_array($protocol, AI_PROTOCOLS, true)) $protocol = 'openai_images';
+    $model = $parsed['model'] ?: (string)($cur['model'] ?? '');
+    $baseUrl = $parsed['baseUrl'] !== null ? rtrim($parsed['baseUrl'], '/') : (string)($cur['base_url'] ?? '');
+    $enc = ai_encrypt_key($parsed['key']);
+    $hint = ai_mask_key($parsed['key']);
+
+    $st = $db->prepare('UPDATE ai_settings SET protocol=?, model=?, base_url=?, api_key_enc=?, api_key_hint=? WHERE id = 1');
+    $st->execute([$protocol, $model, $baseUrl, $enc, $hint]);
+    json_ok(['success' => true, 'settings' => ai_settings_for_admin(ai_get_settings_row($db))]);
+  }
+
+  if ($rk === 'POST /admin/ai-settings/test' || $rk === 'POST /admin/ai-settings/models') {
+    require_admin();
+    $b = read_json_body();
+    $db = pdo();
+    $cur = ai_get_settings_row($db);
+    $cfg = ai_build_stage_config($cur);
+
+    if (!empty($b['protocol']) && in_array((string)$b['protocol'], AI_PROTOCOLS, true)) $cfg['protocol'] = (string)$b['protocol'];
+    if (array_key_exists('model', $b)) $cfg['model'] = clean_str((string)$b['model'], 200);
+    if (array_key_exists('baseUrl', $b)) {
+      $rawBase = trim((string)$b['baseUrl']);
+      $cfg['baseUrl'] = $rawBase === '' ? ai_protocol_default_base($cfg['protocol']) : rtrim(clean_url($rawBase, 500), '/');
+    }
+    if (!empty($b['apiKey'])) $cfg['apiKey'] = trim((string)$b['apiKey']);
+    if ($cfg['apiKey'] === '') json_err('api_key_missing', 400);
+
+    if ($rk === 'POST /admin/ai-settings/models') {
+      $res = ai_fetch_provider_models($cfg);
+      if (empty($res['ok'])) {
+        json_err('ai_models_failed', 502, [
+          'providerStatus' => (int)($res['status'] ?? 502),
+          'detail' => (string)($res['detail'] ?? 'fetch_models_failed'),
+        ]);
+      }
+      json_ok(['ok' => true, 'models' => $res['models']]);
+    }
+
+    $test = ai_test_connection($cfg);
+    if (empty($test['ok'])) {
+      json_err('ai_test_failed', 502, [
+        'providerStatus' => (int)($test['status'] ?? 502),
+        'detail' => (string)($test['detail'] ?? 'connection_failed'),
+      ]);
+    }
+    json_ok(['ok' => true, 'modelFound' => !empty($test['modelFound'])]);
   }
 
   json_err('not_found', 404);

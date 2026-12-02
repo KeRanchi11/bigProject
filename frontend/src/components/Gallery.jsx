@@ -1,14 +1,17 @@
-import { Check, ChevronDown, Heart, Loader2, Search, Store } from 'lucide-react';
+import { Check, ChevronDown, Heart, Link2, Loader2, Search, Store } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveEdit, useSiteData } from '../context/SiteDataContext';
 import { DEFAULT_BUSINESS_TAGS } from '../hooks/useContent';
 import { faNum } from '../lib/pricing';
+import { copyText, getProjectShareUrl } from '../lib/share';
 import EditableText, { EditSafe } from './ui/EditableText';
 
 export default function Gallery({ hook, likes, onOpen, notify, categories }) {
   const { projects, total, limit, hasMore, setPage, category, setCategory, tag, setTag, sort, setSort, q, setQ, loading, loadingMore, loadMore } = hook;
   const [box, setBox] = useState(q);
   const [bizOpen, setBizOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
+  const copyTimerRef = useRef(null);
   const bizRef = useRef(null);
   const { editMode } = useLiveEdit();
   const site = useSiteData();
@@ -44,6 +47,22 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
       document.removeEventListener('keydown', onKey);
     };
   }, [bizOpen]);
+
+  useEffect(() => () => clearTimeout(copyTimerRef.current), []);
+
+  const handleCopyCardLink = async (p) => {
+    const url = getProjectShareUrl(p);
+    if (!url) return;
+    const ok = await copyText(url);
+    if (ok) {
+      setCopiedId(p.id);
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedId(null), 2000);
+      notify?.('لینک اختصاصی تصویر کپی شد');
+    } else {
+      notify?.('خطا در کپی لینک');
+    }
+  };
 
   const remaining = Math.max(0, total - projects.length);
   const nextBatch = Math.min(limit || 12, remaining);
@@ -164,14 +183,25 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
                         <h3 className="font-bold text-sm truncate">{p.title}</h3>
                         <p className="mut text-xs mt-0.5">{p.category}</p>
                       </div>
-                      <button
-                        aria-label="پسندیدن"
-                        onClick={() => likes.toggle(p, p.likes)}
-                        className="btn-ghost !px-2.5 !py-2 flex items-center gap-1 text-sm shrink-0"
-                      >
-                        <Heart size={16} style={isLiked ? { fill: 'var(--acc)', stroke: 'var(--acc)' } : undefined} />
-                        {faNum(count)}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          aria-label="کپی لینک اختصاصی تصویر"
+                          title="کپی لینک اختصاصی تصویر"
+                          onClick={() => handleCopyCardLink(p)}
+                          className="btn-ghost !px-2.5 !py-2 flex items-center justify-center text-sm shrink-0"
+                        >
+                          {copiedId === p.id ? <Check size={16} style={{ color: 'var(--acc)' }} /> : <Link2 size={16} />}
+                        </button>
+                        <button
+                          aria-label="پسندیدن"
+                          onClick={() => likes.toggle(p, p.likes)}
+                          className="btn-ghost !px-2.5 !py-2 flex items-center gap-1 text-sm shrink-0"
+                        >
+                          <Heart size={16} style={isLiked ? { fill: 'var(--acc)', stroke: 'var(--acc)' } : undefined} />
+                          {faNum(count)}
+                        </button>
+                      </div>
                     </div>
                     {Array.isArray(p.tags) && p.tags.length > 0 && (
                       <div className="flex flex-wrap gap-1">
