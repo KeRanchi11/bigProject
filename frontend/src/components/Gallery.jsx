@@ -1,10 +1,12 @@
-import { Check, ChevronDown, Heart, Link2, Loader2, Search, Store } from 'lucide-react';
+import { Check, Heart, Link2, Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveEdit, useSiteData } from '../context/SiteDataContext';
 import { DEFAULT_BUSINESS_TAGS } from '../hooks/useContent';
 import { faNum } from '../lib/pricing';
 import { copyText, getProjectShareUrl } from '../lib/share';
-import EditableText, { EditSafe } from './ui/EditableText';
+import EditableIcon from './ui/EditableIcon';
+import EditableText, { EditSafe, useElementVisible } from './ui/EditableText';
+import LiveCustomLayer from './ui/LiveCustomLayer';
 
 export default function Gallery({ hook, likes, onOpen, notify, categories }) {
   const { projects, total, limit, hasMore, setPage, category, setCategory, tag, setTag, sort, setSort, q, setQ, loading, loadingMore, loadMore } = hook;
@@ -66,31 +68,55 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
 
   const remaining = Math.max(0, total - projects.length);
   const nextBatch = Math.min(limit || 12, remaining);
+  const showSearchIcon = !site?.isElementDeleted('icon.gallery.search');
+  const showBizIcon = !site?.isElementDeleted('icon.gallery.business');
+  const showBizLabel = useElementVisible('gallery.businessFilterLabel', { textKey: 'gallery.businessFilterLabel', fallback: 'نوع کسب‌وکار' });
+  const showBizChevron = !site?.isElementDeleted('icon.gallery.businessChevron');
+  const showAllCatChip = useElementVisible('gallery.allCategory', { textKey: 'gallery.allCategory', fallback: allLabel });
+  const showEmptyText = useElementVisible('gallery.empty', { textKey: 'gallery.empty', fallback: 'نمونه‌کاری پیدا نشد. عبارت دیگری را امتحان کنید.' });
+  const showLoadMoreIcon = !site?.isElementDeleted('icon.gallery.loadMore');
+  const showLoadMoreText = useElementVisible('gallery.loadMoreBtn', { textKey: 'gallery.loadMoreBtn', fallback: 'مشاهده نمونه‌کارهای بیشتر' });
 
   return (
-    <section id="gallery" className="stack-sm">
+    <section id="gallery" data-live-section="gallery" className="relative stack-sm">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative grow min-w-[200px]">
-          <input className="inp !pr-10" placeholder={searchPh} value={box} onChange={(e) => setBox(e.target.value)} />
-          <Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 mut" />
+          <input className={'inp ' + (showSearchIcon ? '!pr-10' : '')} placeholder={searchPh} value={box} onChange={(e) => setBox(e.target.value)} />
+          {showSearchIcon && (
+            <span className="absolute right-3 top-1/2 -translate-y-1/2 mut">
+              <EditableIcon elementId="icon.gallery.search" defaultIcon="Search" size={17} section="gallery" label="آیکون جست‌وجو گالری" />
+            </span>
+          )}
         </div>
 
         {/* Single Business Type dropdown filter */}
-        <div className="relative" ref={bizRef}>
-          <EditSafe
-            type="button"
-            onClick={() => setBizOpen((o) => !o)}
-            aria-expanded={bizOpen}
-            aria-haspopup="listbox"
-            className="btn-ghost !min-h-[44px] !py-2 !px-3.5 text-sm whitespace-nowrap"
-            style={tag !== 'همه' ? { borderColor: 'var(--acc)', background: 'color-mix(in srgb, var(--acc) 10%, transparent)' } : undefined}
-          >
-            <Store size={16} style={{ color: 'var(--acc)' }} />
-            {tag === 'همه'
-              ? <EditableText textKey="gallery.businessFilterLabel" fallback="نوع کسب‌وکار" />
-              : <span>{tag}</span>}
-            <ChevronDown size={15} className={'mut transition-transform duration-200 ' + (bizOpen ? 'rotate-180' : '')} />
-          </EditSafe>
+        {(showBizIcon || showBizLabel || showBizChevron) && (
+          <div className="relative" ref={bizRef}>
+            <EditSafe
+              type="button"
+              onClick={() => setBizOpen((o) => !o)}
+              aria-expanded={bizOpen}
+              aria-haspopup="listbox"
+              className="btn-ghost !min-h-[44px] !py-2 !px-3.5 text-sm whitespace-nowrap"
+              style={tag !== 'همه' ? { borderColor: 'var(--acc)', background: 'color-mix(in srgb, var(--acc) 10%, transparent)' } : undefined}
+            >
+              {showBizIcon && (
+                <EditableIcon elementId="icon.gallery.business" defaultIcon="Store" size={16} style={{ color: 'var(--acc)' }} section="gallery" label="آیکون کسب‌وکار گالری" />
+              )}
+              {tag === 'همه'
+                ? (showBizLabel ? <EditableText textKey="gallery.businessFilterLabel" section="gallery" label="دکمه نوع کسب‌وکار" fallback="نوع کسب‌وکار" /> : null)
+                : <span>{tag}</span>}
+              {showBizChevron && (
+                <EditableIcon
+                  elementId="icon.gallery.businessChevron"
+                  defaultIcon="ChevronDown"
+                  size={15}
+                  className={'mut transition-transform duration-200 ' + (bizOpen ? 'rotate-180' : '')}
+                  section="gallery"
+                  label="آیکون فلش کسب‌وکار"
+                />
+              )}
+            </EditSafe>
 
           {bizOpen && (
             <div
@@ -131,6 +157,7 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
             </div>
           )}
         </div>
+        )}
 
         <select className="sel !w-auto" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }}>
           <option value="new">{sortNewLabel}</option>
@@ -139,20 +166,20 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
       </div>
       {editMode && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] mut">
-          <span>متن جست‌وجو: <EditableText textKey="gallery.searchPlaceholder" fallback="جست‌وجو در نمونه‌کارها…" /></span>
-          <span>گزینه همه کسب‌وکارها: <EditableText textKey="gallery.allBusiness" fallback="همه کسب‌وکارها" /></span>
-          <span>مرتب‌سازی ۱: <EditableText textKey="gallery.sortNew" fallback="جدیدترین" /></span>
-          <span>مرتب‌سازی ۲: <EditableText textKey="gallery.sortPopular" fallback="پرطرفدارترین" /></span>
+          <span>متن جست‌وجو: <EditableText textKey="gallery.searchPlaceholder" section="gallery" fallback="جست‌وجو در نمونه‌کارها…" /></span>
+          <span>گزینه همه کسب‌وکارها: <EditableText textKey="gallery.allBusiness" section="gallery" fallback="همه کسب‌وکارها" /></span>
+          <span>مرتب‌سازی ۱: <EditableText textKey="gallery.sortNew" section="gallery" fallback="جدیدترین" /></span>
+          <span>مرتب‌سازی ۲: <EditableText textKey="gallery.sortPopular" section="gallery" fallback="پرطرفدارترین" /></span>
         </div>
       )}
       <div className="flex gap-2 overflow-x-auto pb-2">
         {cats.map((c) => (
           c === 'همه'
-            ? (
+            ? (showAllCatChip ? (
               <EditSafe key={c} type="button" onClick={() => { setCategory(c); setPage(1); }} className={'chip' + (category === c ? ' on' : '')}>
-                <EditableText textKey="gallery.allCategory" fallback={allLabel} />
+                <EditableText textKey="gallery.allCategory" section="gallery" label="برچسب همه دسته‌ها" fallback={allLabel} />
               </EditSafe>
-            )
+            ) : null)
             : (
               <button key={c} type="button" onClick={() => { setCategory(c); setPage(1); }} className={'chip' + (category === c ? ' on' : '')}>
                 {c}
@@ -163,9 +190,11 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
       {loading ? (
         <div className="grid-gal">{Array.from({ length: 8 }).map((_, i) => <div key={i} className="card h-64 animate-pulse" />)}</div>
       ) : projects.length === 0 ? (
-        <div className="card pad-lg text-center mut">
-          <EditableText textKey="gallery.empty" fallback="نمونه‌کاری پیدا نشد. عبارت دیگری را امتحان کنید." />
-        </div>
+        showEmptyText ? (
+          <div className="card pad-lg text-center mut">
+            <EditableText textKey="gallery.empty" section="gallery" fallback="نمونه‌کاری پیدا نشد. عبارت دیگری را امتحان کنید." />
+          </div>
+        ) : null
       ) : (
         <>
           <div className="grid-gal">
@@ -223,7 +252,7 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
               );
             })}
           </div>
-          {hasMore && (
+          {hasMore && (showLoadMoreIcon || showLoadMoreText) && (
             <div className="flex flex-col items-center gap-2 pt-3">
               <EditSafe
                 type="button"
@@ -231,8 +260,10 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
                 disabled={loadingMore}
                 className="btn-ghost !px-6 text-sm"
               >
-                {loadingMore ? <Loader2 size={16} className="animate-spin" style={{ color: 'var(--acc)' }} /> : <ChevronDown size={16} style={{ color: 'var(--acc)' }} />}
-                <EditableText textKey="gallery.loadMoreBtn" fallback="مشاهده نمونه‌کارهای بیشتر" />
+                {loadingMore
+                  ? <Loader2 size={16} className="animate-spin" style={{ color: 'var(--acc)' }} />
+                  : (showLoadMoreIcon && <EditableIcon elementId="icon.gallery.loadMore" defaultIcon="ChevronDown" size={16} style={{ color: 'var(--acc)' }} section="gallery" label="آیکون مشاهده بیشتر" />)}
+                {showLoadMoreText && <EditableText textKey="gallery.loadMoreBtn" section="gallery" label="دکمه مشاهده بیشتر" fallback="مشاهده نمونه‌کارهای بیشتر" />}
                 {remaining > 0 && (
                   <span className="mut text-xs">({faNum(nextBatch)} مورد بعدی)</span>
                 )}
@@ -244,6 +275,7 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
           )}
         </>
       )}
+      <LiveCustomLayer sectionId="gallery" />
     </section>
   );
 }

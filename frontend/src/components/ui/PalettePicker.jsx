@@ -1,4 +1,5 @@
-import { Moon, Sun } from 'lucide-react';
+import { useSiteData } from '../../context/SiteDataContext';
+import EditableIcon from './EditableIcon';
 
 export const PALETTE_META = [
   { id: 'ember', name: 'آتشی', dot: '#ff5a3c' },
@@ -16,7 +17,10 @@ const metaOf = (id) => PALETTE_META.find((m) => m.id === id) || { id, name: id, 
 // Public header: pass only theme+toggleTheme (palette is global, admin-controlled).
 // Admin settings: pass palette+setPalette+palettes to show the dots.
 export default function PalettePicker({ palette, setPalette, theme, toggleTheme, palettes = [] }) {
+  const site = useSiteData();
   const showDots = typeof setPalette === 'function' && palettes.length > 0;
+  const showThemeIcon = !site?.isElementDeleted('icon.header.theme');
+
   return (
     <div className="flex items-center gap-2">
       {showDots && (
@@ -36,9 +40,17 @@ export default function PalettePicker({ palette, setPalette, theme, toggleTheme,
           })}
         </div>
       )}
-      <button className="btn-ghost !px-3 !py-2" onClick={toggleTheme} aria-label="روشن / تیره">
-        {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
-      </button>
+      {showThemeIcon && (
+        <button className="btn-ghost !px-3 !py-2" onClick={toggleTheme} aria-label="روشن / تیره">
+          <EditableIcon
+            elementId="icon.header.theme"
+            defaultIcon={theme === 'light' ? 'Moon' : 'Sun'}
+            size={17}
+            section="header"
+            label="آیکون تم شب/روز"
+          />
+        </button>
+      )}
     </div>
   );
 }

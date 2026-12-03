@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { gsap } from 'gsap';
 import { Draggable } from 'gsap/Draggable';
 import { InertiaPlugin } from 'gsap/InertiaPlugin';
-import { ChevronLeft, ChevronRight, Eye, Heart, Sparkles } from 'lucide-react';
+import { Eye, Heart } from 'lucide-react';
 import { useLiveEdit, useSiteData } from '../context/SiteDataContext';
-import EditableText from './ui/EditableText';
+import EditableIcon from './ui/EditableIcon';
+import EditableText, { useElementVisible } from './ui/EditableText';
+import LiveCustomLayer from './ui/LiveCustomLayer';
 import './FeaturedSlider.css';
 
 if (typeof window !== 'undefined') {
@@ -339,46 +341,69 @@ export default function FeaturedSlider({ items, onOpen }) {
     }
   };
 
+  const showEyebrowIcon = !site?.isElementDeleted('icon.slider.eyebrow');
+  const showEyebrowText = useElementVisible('slider.eyebrow', { textKey: 'slider.eyebrow', fallback: 'منتخب‌های ویژه ملکی' });
+  const showTitle = useElementVisible('slider.title', { textKey: 'slider.title', fallback: 'نمونه‌کارهای برگزیده و نئون مدرن' });
+  const showPrevIcon = !site?.isElementDeleted('icon.slider.prev');
+  const showNextIcon = !site?.isElementDeleted('icon.slider.next');
+  const showDragHint = useElementVisible('slider.dragHint', { textKey: 'slider.dragHint', fallback: 'برای چرخش ۳ بعدی بکشید • برای جزئیات کلیک کنید' });
+
   if (!baseCount) return null;
 
   const currentItem = baseItems[activeIdx] || baseItems[0];
 
   return (
-    <section className="coverflow-container my-3 md:my-5" aria-label="پروژه‌های منتخب ۳ بعدی">
+    <section data-live-section="slider" className="coverflow-container my-3 md:my-5" aria-label="پروژه‌های منتخب ۳ بعدی">
       {/* Top Header / Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3 px-1">
-        <div>
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--acc)] mb-0.5">
-            <Sparkles size={14} className="animate-pulse" />
-            <EditableText textKey="slider.eyebrow" fallback="منتخب‌های ویژه ملکی" />
+      {(showEyebrowIcon || showEyebrowText || showTitle || showPrevIcon || showNextIcon) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3 px-1">
+          <div>
+            {(showEyebrowIcon || showEyebrowText) && (
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--acc)] mb-0.5">
+                {showEyebrowIcon && (
+                  <EditableIcon elementId="icon.slider.eyebrow" defaultIcon="Sparkles" size={14} className="animate-pulse" section="slider" label="آیکون منتخب‌ها" />
+                )}
+                {showEyebrowText && (
+                  <EditableText textKey="slider.eyebrow" section="slider" label="عنوان کوچک اسلایدر" fallback="منتخب‌های ویژه ملکی" />
+                )}
+              </div>
+            )}
+            {showTitle && (
+              <h2 className="text-lg md:text-xl font-black text-[var(--ink)] tracking-tight">
+                <EditableText textKey="slider.title" section="slider" label="تیتر اسلایدر" fallback="نمونه‌کارهای برگزیده و نئون مدرن" />
+              </h2>
+            )}
           </div>
-          <h2 className="text-lg md:text-xl font-black text-[var(--ink)] tracking-tight">
-            <EditableText textKey="slider.title" fallback="نمونه‌کارهای برگزیده و نئون مدرن" />
-          </h2>
-        </div>
 
-        {/* Navigation Arrows */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="قبلی"
-            onClick={handlePrev}
-            className="coverflow-nav-btn p-2 md:p-2.5 rounded-full flex items-center justify-center cursor-pointer"
-            title="پروژه قبلی"
-          >
-            <ChevronRight size={18} />
-          </button>
-          <button
-            type="button"
-            aria-label="بعدی"
-            onClick={handleNext}
-            className="coverflow-nav-btn p-2 md:p-2.5 rounded-full flex items-center justify-center cursor-pointer"
-            title="پروژه بعدی"
-          >
-            <ChevronLeft size={18} />
-          </button>
+          {/* Navigation Arrows */}
+          {(showPrevIcon || showNextIcon) && (
+            <div className="flex items-center gap-2">
+              {showPrevIcon && (
+                <button
+                  type="button"
+                  aria-label="قبلی"
+                  onClick={handlePrev}
+                  className="coverflow-nav-btn p-2 md:p-2.5 rounded-full flex items-center justify-center cursor-pointer"
+                  title="پروژه قبلی"
+                >
+                  <EditableIcon elementId="icon.slider.prev" defaultIcon="ChevronRight" size={18} section="slider" label="آیکون قبلی اسلایدر" />
+                </button>
+              )}
+              {showNextIcon && (
+                <button
+                  type="button"
+                  aria-label="بعدی"
+                  onClick={handleNext}
+                  className="coverflow-nav-btn p-2 md:p-2.5 rounded-full flex items-center justify-center cursor-pointer"
+                  title="پروژه بعدی"
+                >
+                  <EditableIcon elementId="icon.slider.next" defaultIcon="ChevronLeft" size={18} section="slider" label="آیکون بعدی اسلایدر" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
       {/* Main 3D Stage */}
       <div
@@ -446,10 +471,12 @@ export default function FeaturedSlider({ items, onOpen }) {
         </div>
 
         {/* Drag Hint */}
-        <div className="coverflow-hint flex items-center gap-1.5" style={editMode ? { pointerEvents: 'auto' } : undefined}>
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--acc)] animate-ping" />
-          <EditableText textKey="slider.dragHint" fallback="برای چرخش ۳ بعدی بکشید • برای جزئیات کلیک کنید" />
-        </div>
+        {showDragHint && (
+          <div className="coverflow-hint flex items-center gap-1.5" style={editMode ? { pointerEvents: 'auto' } : undefined}>
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--acc)] animate-ping" />
+            <EditableText textKey="slider.dragHint" section="slider" label="راهنمای اسلایدر" fallback="برای چرخش ۳ بعدی بکشید • برای جزئیات کلیک کنید" />
+          </div>
+        )}
       </div>
 
       {/* Pagination Dots & Active Summary */}
@@ -482,6 +509,7 @@ export default function FeaturedSlider({ items, onOpen }) {
           </div>
         </div>
       )}
+      <LiveCustomLayer sectionId="slider" />
     </section>
   );
 }

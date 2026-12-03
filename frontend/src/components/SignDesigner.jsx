@@ -1,9 +1,11 @@
-import { AlertCircle, Download, ImagePlus, Loader2, Lock, MessageCircle, Sparkles, Ticket, Trash2, Wand2, X } from 'lucide-react';
+import { AlertCircle, Download, Loader2, Lock, MessageCircle, Sparkles, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { useLiveEdit, useSiteData } from '../context/SiteDataContext';
 import { api } from '../lib/api';
 import { faNum } from '../lib/pricing';
-import EditableText, { EditSafe } from './ui/EditableText';
+import EditableIcon from './ui/EditableIcon';
+import EditableText, { EditSafe, useElementVisible } from './ui/EditableText';
+import LiveCustomLayer from './ui/LiveCustomLayer';
 
 const QUOTA_EXHAUSTED_MSG = 'سهمیه رایگان روزانه شما به پایان رسیده است. اگر می‌خواهید دوباره از این سرویس استفاده کنید، لطفاً فردا برگردید. در صورتی که مایل به طراحی‌های بیشتر هستید، لطفاً با مدیر وب‌سایت تماس بگیرید.';
 const MAX_LOCATION_BYTES = 12 * 1024 * 1024;
@@ -193,24 +195,45 @@ export default function SignDesigner({
     'سلام، سهمیه رایگان طراحی هوشمند من تمام شده است و درخواست کد اعتبار اضافه دارم.'
   );
 
+  const showEyebrowIcon = !site?.isElementDeleted('icon.aiDesign.eyebrow');
+  const showEyebrowText = useElementVisible('aiDesign.eyebrow', { textKey: 'aiDesign.eyebrow', fallback: 'طراحی هوشمند تابلو' });
+  const showTitle = useElementVisible('aiDesign.title', { textKey: 'aiDesign.title', fallback: 'ایده تابلوی خود را به تصویر بکشید' });
+  const showSubtitle = useElementVisible('aiDesign.subtitle', { textKey: 'aiDesign.subtitle', fallback: 'هر نوع تابلو، متن و رنگ‌بندی که در ذهن دارید بنویسید تا با الهام از نمونه‌کارهای ما طراحی شود.' });
+  const showLocationIcon = !site?.isElementDeleted('icon.aiDesign.location');
+  const showSubmitIcon = !site?.isElementDeleted('icon.aiDesign.submit');
+  const showSubmitText = useElementVisible('aiDesign.submitBtn', { textKey: 'aiDesign.submitBtn', fallback: 'طراحی کن' });
+  const showTicketIcon = !site?.isElementDeleted('icon.aiDesign.ticket');
+
   return (
-    <section id="ai-design" className="stack-sm">
-      <div className="text-center max-w-2xl mx-auto">
-        <p className="inline-flex items-center gap-1.5 text-xs font-bold mb-1" style={{ color: 'var(--acc)' }}>
-          <Sparkles size={14} />
-          <EditableText textKey="aiDesign.eyebrow" fallback="طراحی هوشمند تابلو" />
-        </p>
-        <h2 className="text-2xl md:text-3xl font-black leading-[1.5]">
-          <EditableText textKey="aiDesign.title" fallback="ایده تابلوی خود را به تصویر بکشید" />
-        </h2>
-        <p className="mut text-sm md:text-base leading-7 mt-1">
-          <EditableText
-            textKey="aiDesign.subtitle"
-            fallback="هر نوع تابلو، متن و رنگ‌بندی که در ذهن دارید بنویسید تا با الهام از نمونه‌کارهای ما طراحی شود."
-            multiline
-          />
-        </p>
-      </div>
+    <section id="ai-design" data-live-section="ai-design" className="relative stack-sm">
+      {(showEyebrowIcon || showEyebrowText || showTitle || showSubtitle) && (
+        <div className="text-center max-w-2xl mx-auto">
+          {(showEyebrowIcon || showEyebrowText) && (
+            <p className="inline-flex items-center gap-1.5 text-xs font-bold mb-1" style={{ color: 'var(--acc)' }}>
+              {showEyebrowIcon && (
+                <EditableIcon elementId="icon.aiDesign.eyebrow" defaultIcon="Sparkles" size={14} section="ai-design" label="آیکون طراحی هوشمند" />
+              )}
+              {showEyebrowText && <EditableText textKey="aiDesign.eyebrow" section="ai-design" label="عنوان کوچک طراحی هوشمند" fallback="طراحی هوشمند تابلو" />}
+            </p>
+          )}
+          {showTitle && (
+            <h2 className="text-2xl md:text-3xl font-black leading-[1.5]">
+              <EditableText textKey="aiDesign.title" section="ai-design" label="تیتر طراحی هوشمند" fallback="ایده تابلوی خود را به تصویر بکشید" />
+            </h2>
+          )}
+          {showSubtitle && (
+            <p className="mut text-sm md:text-base leading-7 mt-1">
+              <EditableText
+                textKey="aiDesign.subtitle"
+                section="ai-design"
+                label="زیرتیتر طراحی هوشمند"
+                fallback="هر نوع تابلو، متن و رنگ‌بندی که در ذهن دارید بنویسید تا با الهام از نمونه‌کارهای ما طراحی شود."
+                multiline
+              />
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="card pad-lg max-w-3xl mx-auto w-full grid gap-4">
         {!isEnabled && (
@@ -297,7 +320,9 @@ export default function SignDesigner({
                     }
                   >
                     <span className="inline-flex items-center gap-2 font-medium">
-                      <ImagePlus size={16} style={{ color: 'var(--acc)' }} />
+                      {showLocationIcon && (
+                        <EditableIcon elementId="icon.aiDesign.location" defaultIcon="ImagePlus" size={16} style={{ color: 'var(--acc)' }} section="ai-design" label="آیکون آپلود عکس محل" />
+                      )}
                       <span>آپلود عکس محل نصب تابلو (اختیاری)</span>
                     </span>
                     <span className="mut">حداکثر ۱۲ مگابایت · JPG / PNG / WebP</span>
@@ -340,8 +365,12 @@ export default function SignDesigner({
                   disabled={busy || quotaExhausted}
                   className="btn-acc w-full sm:w-auto sm:min-w-[220px] disabled:opacity-55"
                 >
-                  {busy ? <Loader2 size={18} className="animate-spin" /> : <Wand2 size={18} />}
-                  <span>{busy ? 'در حال طراحی…' : 'طراحی کن'}</span>
+                  {busy
+                    ? <Loader2 size={18} className="animate-spin" />
+                    : (showSubmitIcon && <EditableIcon elementId="icon.aiDesign.submit" defaultIcon="Wand2" size={18} section="ai-design" label="آیکون دکمه طراحی کن" />)}
+                  {busy
+                    ? <span>در حال طراحی…</span>
+                    : (showSubmitText ? <EditableText textKey="aiDesign.submitBtn" section="ai-design" label="متن دکمه طراحی کن" fallback="طراحی کن" /> : null)}
                 </EditSafe>
               </div>
             </form>
@@ -350,7 +379,9 @@ export default function SignDesigner({
             <form onSubmit={handleRedeem} className="pt-3 border-t border-[var(--line)] grid gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs mut shrink-0">
-                  <Ticket size={14} style={{ color: 'var(--acc)' }} />
+                  {showTicketIcon && (
+                    <EditableIcon elementId="icon.aiDesign.ticket" defaultIcon="Ticket" size={14} style={{ color: 'var(--acc)' }} section="ai-design" label="آیکون کد اعتبار" />
+                  )}
                   <span>کد افزایش اعتبار دارید؟</span>
                 </span>
                 <div className="flex items-center gap-2 flex-1 min-w-[220px]">
@@ -461,6 +492,7 @@ export default function SignDesigner({
           </div>
         </div>
       )}
+      <LiveCustomLayer sectionId="ai-design" />
     </section>
   );
 }

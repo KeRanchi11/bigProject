@@ -25,11 +25,23 @@ export const DEFAULT_CONTENT = {
   whatsapp: '989121234567',
   activePalette: 'ember',
   businessTags: DEFAULT_BUSINESS_TAGS,
+  liveDesign: { customElements: [], overrides: {} },
 };
+
+export function normalizeLiveDesign(raw) {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const customElements = Array.isArray(obj.customElements)
+    ? obj.customElements.filter((el) => el && typeof el === 'object' && typeof el.id === 'string' && (el.type === 'text' || el.type === 'icon'))
+    : [];
+  const overrides = obj.overrides && typeof obj.overrides === 'object' && !Array.isArray(obj.overrides)
+    ? obj.overrides
+    : {};
+  return { customElements, overrides };
+}
 
 function parseContent(raw) {
   const out = { ...DEFAULT_CONTENT };
-  const jsonKeys = ['navItems', 'contactMethods', 'categories', 'businessTags', 'signFonts', 'aboutValues', 'heroProofAvatars', 'siteTexts'];
+  const jsonKeys = ['navItems', 'contactMethods', 'categories', 'businessTags', 'signFonts', 'aboutValues', 'heroProofAvatars', 'siteTexts', 'liveDesign'];
   for (const [k, v] of Object.entries(raw || {})) {
     if (jsonKeys.includes(k) && typeof v === 'string') {
       try { out[k] = JSON.parse(v); } catch { out[k] = v; }
@@ -40,6 +52,7 @@ function parseContent(raw) {
   if (!Array.isArray(out.categories)) out.categories = ['نئون', 'سردر فروشگاه', 'حروف برجسته', 'بیلبورد'];
   if (!Array.isArray(out.businessTags) || !out.businessTags.length) out.businessTags = DEFAULT_BUSINESS_TAGS;
   if (!out.siteTexts || typeof out.siteTexts !== 'object' || Array.isArray(out.siteTexts)) out.siteTexts = {};
+  out.liveDesign = normalizeLiveDesign(out.liveDesign);
   return out;
 }
 
@@ -57,6 +70,7 @@ export function useContent() {
       ...c,
       ...patch,
       ...(patch.siteTexts ? { siteTexts: { ...(c.siteTexts || {}), ...patch.siteTexts } } : {}),
+      ...(patch.liveDesign ? { liveDesign: normalizeLiveDesign(patch.liveDesign) } : {}),
     }));
   }, []);
 

@@ -86,11 +86,11 @@ section[id] { scroll-margin-top: 84px; }
   animation: neon-flicker 9s linear infinite;
 }
 @supports (color: color-mix(in srgb, red 50%, white)) {
-  .neon-big {
+  .neon-big-line {
     background: linear-gradient(110deg, var(--acc) 15%, color-mix(in srgb, var(--acc) 20%, white) 38%, var(--acc2) 55%, var(--acc) 78%);
     background-size: 220% auto;
     -webkit-background-clip: text; background-clip: text; color: transparent;
-    animation: neon-sheen 6s linear infinite, neon-flicker 9s linear infinite;
+    animation: neon-sheen 6s linear infinite;
   }
 }
 @keyframes neon-sheen { to { background-position: 220% center; } }
@@ -101,23 +101,40 @@ section[id] { scroll-margin-top: 84px; }
 }
 @keyframes neon-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 @keyframes neon-breathe { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 44px -6px var(--glow); } }
-@media (prefers-reduced-motion: reduce) { .neon-frame, .neon-small, .neon-big { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .neon-frame, .neon-small, .neon-big, .neon-big-line { animation: none; } }
 
 /* Inline Live Editor (Admin Preview) */
+[data-live-section]:not(.site-header) {
+  position: relative;
+}
+.live-custom-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  margin: 0 !important;
+  z-index: 25;
+}
 .editable-text {
-  outline: 1px dashed color-mix(in srgb, var(--acc) 55%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--acc) 45%, transparent);
   outline-offset: 2px;
   border-radius: 6px;
-  cursor: text;
+  cursor: pointer;
   transition: outline-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
   min-width: 1.5ch;
   white-space: pre-wrap;
+  user-select: none;
 }
 .editable-text:hover {
   outline: 1.5px dashed var(--acc);
   background: color-mix(in srgb, var(--acc) 10%, transparent);
 }
-.editable-text:focus {
+.editable-text.is-live-selected {
+  outline: 1.5px solid color-mix(in srgb, var(--acc) 70%, transparent);
+  outline-offset: 2px;
+}
+.editable-text.is-live-editing {
+  cursor: text;
+  user-select: text;
   outline: 2px solid var(--acc);
   outline-offset: 2px;
   background: color-mix(in srgb, var(--card) 92%, var(--acc) 8%);
@@ -133,6 +150,21 @@ section[id] { scroll-margin-top: 84px; }
   color: var(--mut);
   opacity: 0.75;
   font-weight: 400;
+}
+.editable-icon {
+  outline: 1px dashed color-mix(in srgb, var(--acc) 40%, transparent);
+  outline-offset: 3px;
+  border-radius: 8px;
+  cursor: grab;
+  transition: outline-color 0.15s ease, background-color 0.15s ease;
+  user-select: none;
+}
+.editable-icon:hover {
+  outline: 1.5px dashed var(--acc);
+  background: color-mix(in srgb, var(--acc) 10%, transparent);
+}
+.editable-icon.is-live-selected {
+  outline: 1.5px solid color-mix(in srgb, var(--acc) 70%, transparent);
 }
 .preview-frame {
   isolation: isolate;

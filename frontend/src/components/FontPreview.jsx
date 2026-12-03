@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveEdit, useSiteData } from '../context/SiteDataContext';
-import EditableText, { EditSafe } from './ui/EditableText';
+import EditableText, { EditSafe, useElementVisible } from './ui/EditableText';
+import LiveCustomLayer from './ui/LiveCustomLayer';
 
 export default function FontPreview({ content, onBack }) {
   const { editMode } = useLiveEdit();
@@ -8,6 +9,7 @@ export default function FontPreview({ content, onBack }) {
   const defaultSample = site ? site.t('fonts.defaultSample', 'تابلوسازی ملکی') : 'تابلوسازی ملکی';
   const textPh = site ? site.t('fonts.textPlaceholder', 'متن تابلو… همین متن با همه فونت‌ها نمایش داده می‌شود') : 'متن تابلو… همین متن با همه فونت‌ها نمایش داده می‌شود';
   const searchPh = site ? site.t('fonts.searchPlaceholder', 'جست‌وجوی فونت…') : 'جست‌وجوی فونت…';
+  const showBackBtn = useElementVisible('fonts.backBtn', { textKey: 'fonts.backBtn', fallback: '→ بازگشت' });
 
   const fonts = Array.isArray(content.signFonts) && content.signFonts.length
     ? content.signFonts
@@ -33,15 +35,17 @@ export default function FontPreview({ content, onBack }) {
     : fonts;
 
   return (
-    <section className="wrap page">
-      <EditSafe type="button" className="btn-ghost mb-4" onClick={onBack}>
-        <EditableText textKey="fonts.backBtn" fallback="→ بازگشت" />
-      </EditSafe>
+    <section data-live-section="fonts" className="relative wrap page">
+      {showBackBtn && (
+        <EditSafe type="button" className="btn-ghost mb-4" onClick={onBack}>
+          <EditableText textKey="fonts.backBtn" section="fonts" fallback="→ بازگشت" />
+        </EditSafe>
+      )}
       <div className="card card-pad mb-4 grid md:grid-cols-4 gap-3">
         <input className="inp md:col-span-2" value={text} onChange={(e) => setText(e.target.value)} placeholder={textPh} />
         <input className="inp" value={fq} onChange={(e) => setFq(e.target.value)} placeholder={searchPh} />
         <EditSafe as="label" editAs="div" className="text-sm mut flex items-center gap-2">
-          <EditableText textKey="fonts.sizeLabel" fallback="اندازه" />
+          <EditableText textKey="fonts.sizeLabel" section="fonts" fallback="اندازه" />
           <input type="range" min={20} max={110} value={size} onChange={(e) => setSize(+e.target.value)} className="grow" />
           {size}
         </EditSafe>
@@ -49,19 +53,19 @@ export default function FontPreview({ content, onBack }) {
           <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="رنگ" />
           <EditSafe as="label" editAs="div" className="mut flex items-center gap-1.5">
             <input type="checkbox" checked={glow} onChange={(e) => setGlow(e.target.checked)} />
-            <EditableText textKey="fonts.glowLabel" fallback="درخشش نئون" />
+            <EditableText textKey="fonts.glowLabel" section="fonts" fallback="درخشش نئون" />
           </EditSafe>
         </div>
         {editMode && (
           <div className="md:col-span-4 flex flex-wrap gap-x-4 gap-y-1 text-[11px] mut pt-1 border-t border-[var(--line)]">
-            <span>متن پیش‌فرض: <EditableText textKey="fonts.defaultSample" fallback="تابلوسازی ملکی" /></span>
-            <span>راهنمای متن: <EditableText textKey="fonts.textPlaceholder" fallback="متن تابلو… همین متن با همه فونت‌ها نمایش داده می‌شود" /></span>
-            <span>راهنمای جست‌وجو: <EditableText textKey="fonts.searchPlaceholder" fallback="جست‌وجوی فونت…" /></span>
+            <span>متن پیش‌فرض: <EditableText textKey="fonts.defaultSample" section="fonts" fallback="تابلوسازی ملکی" /></span>
+            <span>راهنمای متن: <EditableText textKey="fonts.textPlaceholder" section="fonts" fallback="متن تابلو… همین متن با همه فونت‌ها نمایش داده می‌شود" /></span>
+            <span>راهنمای جست‌وجو: <EditableText textKey="fonts.searchPlaceholder" section="fonts" fallback="جست‌وجوی فونت…" /></span>
           </div>
         )}
       </div>
       <p className="mut text-sm mb-3">
-        <EditableText textKey="fonts.countPrefix" fallback="مقایسه زنده در" /> {shown.length} <EditableText textKey="fonts.countSuffix" fallback="فونت" />
+        <EditableText textKey="fonts.countPrefix" section="fonts" fallback="مقایسه زنده در" /> {shown.length} <EditableText textKey="fonts.countSuffix" section="fonts" fallback="فونت" />
       </p>
       <style>{css}</style>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -85,9 +89,10 @@ export default function FontPreview({ content, onBack }) {
       </div>
       {shown.length === 0 && (
         <div className="card card-pad mut text-sm text-center">
-          <EditableText textKey="fonts.empty" fallback="فونتی با این نام پیدا نشد." />
+          <EditableText textKey="fonts.empty" section="fonts" fallback="فونتی با این نام پیدا نشد." />
         </div>
       )}
+      <LiveCustomLayer sectionId="fonts" />
     </section>
   );
 }

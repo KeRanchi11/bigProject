@@ -488,7 +488,7 @@ try {
     require_admin();
     $b = read_json_body();
     if (!is_array($b) || $b === []) json_err('empty', 400);
-    $allow = ['brandName','slogan','copyright','logoUrl','navItems','headerCta','heroEyebrow','heroHeadline1','heroHeadline2','heroDescription','heroCta','heroProofNumber','heroProofText','heroProofAvatars','aboutEyebrow','aboutHeadline1','aboutHeadline2','aboutDescription','aboutImage','aboutBadgeNumber','aboutBadgeLine1','aboutBadgeLine2','aboutValues','contactEyebrow','contactHeadline1','contactHeadline2','contactDescription','contactMethods','footerAdminLabel','categories','businessTags','signFonts','defaultSignFont','fontFamily','fontSize','activePalette','whatsapp','phone','instagram','address','siteTexts'];
+    $allow = ['brandName','slogan','copyright','logoUrl','navItems','headerCta','heroEyebrow','heroHeadline1','heroHeadline2','heroDescription','heroCta','heroProofNumber','heroProofText','heroProofAvatars','aboutEyebrow','aboutHeadline1','aboutHeadline2','aboutDescription','aboutImage','aboutBadgeNumber','aboutBadgeLine1','aboutBadgeLine2','aboutValues','contactEyebrow','contactHeadline1','contactHeadline2','contactDescription','contactMethods','footerAdminLabel','categories','businessTags','signFonts','defaultSignFont','fontFamily','fontSize','activePalette','whatsapp','phone','instagram','address','siteTexts','liveDesign'];
     $db = pdo();
     // Logo is a singleton: remember the current one so a replacement deletes the old file.
     $oldLogo = null;
@@ -501,6 +501,12 @@ try {
     $st = $db->prepare('INSERT INTO site_content (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)');
     foreach ($b as $k => $v) {
       if (!in_array((string)$k, $allow, true)) continue;
+      if ((string)$k === 'liveDesign') {
+        $val = clean_live_design($v);
+        if ($val === null) continue;
+        $st->execute(['liveDesign', $val]);
+        continue;
+      }
       if ((string)$k === 'siteTexts') {
         $incoming = is_array($v) ? $v : json_decode((string)$v, true);
         if (!is_array($incoming)) continue;
