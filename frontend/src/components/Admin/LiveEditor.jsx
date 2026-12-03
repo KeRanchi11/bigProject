@@ -114,7 +114,16 @@ export default function LiveEditor() {
                   categories={content.categories}
                 />
                 <SignDesigner
-                  aiStatus={{ enabled: true, configured: true }}
+                  aiStatus={{
+                    enabled: true,
+                    configured: true,
+                    freeDailyLimit: 1,
+                    freeUsedToday: 0,
+                    freeRemaining: 1,
+                    codeCredits: 0,
+                    totalAvailable: 1,
+                    canGenerate: true,
+                  }}
                   whatsapp={content.whatsapp}
                   notify={notify}
                 />

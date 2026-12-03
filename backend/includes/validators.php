@@ -26,6 +26,20 @@ function valid_project_id(?string $id): bool {
   return is_string($id) && $id !== '' && strlen($id) <= 64 && (bool)preg_match('/^[A-Za-z0-9_\-]+$/u', $id);
 }
 
+function normalize_usage_code(mixed $v): string {
+  if (!is_string($v) && !is_numeric($v)) return '';
+  $s = trim((string)$v);
+  $fa = ['۰','۱','۲','۳','۴','۵','۶','۷','۸','۹','٠','١','٢','٣','٤','٥','٦','٧','٨','٩'];
+  $en = ['0','1','2','3','4','5','6','7','8','9','0','1','2','3','4','5','6','7','8','9'];
+  $s = str_replace($fa, $en, $s);
+  $s = (string)preg_replace('/\s+/', '', $s);
+  return strtoupper($s);
+}
+
+function valid_usage_code(string $code): bool {
+  return (bool)preg_match('/^[A-Z0-9\-_]{4,32}$/', $code);
+}
+
 function clean_str(mixed $v, int $max = 500): string {
   if (!is_string($v)) return '';
   $v = trim($v);

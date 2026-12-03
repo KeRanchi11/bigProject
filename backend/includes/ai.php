@@ -9,6 +9,9 @@ const AI_PROTOCOLS = ['openai_images', 'openai_chat', 'gemini_native'];
 const AI_MAX_REFERENCES = 2;
 const AI_MAX_GENERATED_FILES = 60;
 const AI_REF_MAX_WIDTH = 512;
+const AI_LOCATION_MAX_BYTES = 12 * 1024 * 1024;
+const AI_LOCATION_MAX_WIDTH = 1280;
+const AI_FREE_DAILY_LIMIT = 1;
 
 function ai_protocol_default_base(string $protocol): string {
   return match ($protocol) {
@@ -200,7 +203,8 @@ function ai_get_settings_row(PDO $db): array {
       'base_url' => '',
       'api_key_enc' => '',
       'api_key_hint' => '',
-      'daily_limit' => 20,
+      'system_prompt' => '',
+      'daily_limit' => AI_FREE_DAILY_LIMIT,
       'updated_at' => '',
     ];
   }
@@ -225,10 +229,266 @@ function ai_settings_for_admin(array $r): array {
     'defaultBaseUrl' => ai_protocol_default_base($protocol),
     'hasKey' => $hasKey,
     'keyHint' => $hasKey ? ((string)($r['api_key_hint'] ?? '') ?: ai_mask_key($plain)) : '',
-    'dailyLimit' => (int)($r['daily_limit'] ?? 20),
+    'systemPrompt' => (string)($r['system_prompt'] ?? ''),
     'configured' => ai_is_configured_row($r),
     'updatedAt' => (string)($r['updated_at'] ?? ''),
   ];
+}
+
+function ai_today_date(): string {
+  return (new DateTimeImmutable('now', new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
+}
+
+function ai_cookie_token(string $name, bool $createIfMissing = false): string {
+  $raw = (string)($_COOKIE[$name] ?? '');
+  if (preg_match('/^[a-f0-9]{32}$/', $raw)) {
+    return $raw;
+  }
+  if (!$createIfMissing) return '';
+  $val = bin2hex(random_bytes(16));
+  $_COOKIE[$name] = $val;
+  if (!headers_sent()) {
+    $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    setcookie($name, $val, [
+      'expires' => time() + 86400 * 180,
+      'path' => '/',
+      'httponly' => true,
+      'samesite' => 'Lax',
+      'secure' => $secure,
+    ]);
+  }
+  return $val;
+}
+
+function ai_client_identity(bool $ensureCookies = false): array {
+  $ip = get_client_ip();
+  $visitorRaw = clean_str($_SERVER['HTTP_X_VISITOR_ID'] ?? ($_GET['visitorId'] ?? ''), 64);
+  $visitor = valid_visitor($visitorRaw) ? $visitorRaw : '';
+  return [
+    'ip' => $ip,
+    'visitor' => $visitor,
+    'devToken' => ai_cookie_token('ai_dev', $ensureCookies),
+    'walletId' => ai_cookie_token('ai_wallet', $ensureCookies),
+  ];
+}
+
+function ai_daily_free_used(PDO $db, array $ident, string $today): int {
+  $conds = [];
+  $args = [$today];
+  if ($ident['ip'] !== '') {
+    $conds[] = 'ip_address = ?';
+    $args[] = $ident['ip'];
+  }
+  if ($ident['visitor'] !== '') {
+    $conds[] = 'visitor_id = ?';
+    $args[] = $ident['visitor'];
+  }
+  if ($ident['devToken'] !== '') {
+    $conds[] = 'device_token = ?';
+    $args[] = $ident['devToken'];
+  }
+  if (!$conds) return 0;
+  $sql = 'SELECT COALESCE(MAX(used_count), 0) AS used FROM ai_daily_usage WHERE usage_date = ? AND (' . implode(' OR ', $conds) . ')';
+  $st = $db->prepare($sql);
+  $st->execute($args);
+  return (int)$st->fetchColumn();
+}
+
+function ai_active_wallet_codes(PDO $db, array $ident): array {
+  $conds = [];
+  $args = [];
+  if ($ident['walletId'] !== '') {
+    $conds[] = 'wallet_id = ?';
+    $args[] = $ident['walletId'];
+  }
+  if ($ident['visitor'] !== '') {
+    $conds[] = '(redeemed_by_visitor = ? AND redeemed_by_visitor != "")';
+    $args[] = $ident['visitor'];
+  }
+  if (!$conds) return [];
+  $sql = 'SELECT id, code, total_credits, remaining_credits, redeemed_at FROM ai_usage_codes WHERE is_active = 1 AND remaining_credits > 0 AND (' . implode(' OR ', $conds) . ') ORDER BY redeemed_at ASC, id ASC';
+  $st = $db->prepare($sql);
+  $st->execute($args);
+  return $st->fetchAll();
+}
+
+function ai_quota_status(PDO $db, array $row, bool $ensureCookies = false, ?array $identOverride = null): array {
+  $enabled = (int)($row['enabled'] ?? 1) === 1;
+  $configured = ai_is_configured_row($row);
+  $ident = $identOverride ?? ai_client_identity($ensureCookies);
+  $today = ai_today_date();
+  $freeUsed = ai_daily_free_used($db, $ident, $today) > 0 ? 1 : 0;
+  $freeRemaining = max(0, AI_FREE_DAILY_LIMIT - $freeUsed);
+  $codes = ai_active_wallet_codes($db, $ident);
+  $codeCredits = 0;
+  foreach ($codes as $c) {
+    $codeCredits += (int)$c['remaining_credits'];
+  }
+  $totalAvailable = $freeRemaining + $codeCredits;
+
+  return [
+    'enabled' => $enabled,
+    'configured' => $configured,
+    'freeDailyLimit' => AI_FREE_DAILY_LIMIT,
+    'freeUsedToday' => $freeUsed,
+    'freeRemaining' => $freeRemaining,
+    'codeCredits' => $codeCredits,
+    'totalAvailable' => $totalAvailable,
+    'canGenerate' => $enabled && $configured && ($totalAvailable > 0),
+    'maxReferences' => AI_MAX_REFERENCES,
+  ];
+}
+
+function ai_generate_unique_usage_code(PDO $db): string {
+  $alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  $len = strlen($alphabet);
+  $chk = $db->prepare('SELECT 1 FROM ai_usage_codes WHERE code = ? LIMIT 1');
+  for ($attempt = 0; $attempt < 20; $attempt++) {
+    $part = static function (int $count) use ($alphabet, $len): string {
+      $out = '';
+      for ($i = 0; $i < $count; $i++) {
+        $out .= $alphabet[random_int(0, $len - 1)];
+      }
+      return $out;
+    };
+    $code = 'TM-' . $part(4) . '-' . $part(4);
+    $chk->execute([$code]);
+    if (!$chk->fetch()) return $code;
+  }
+  return 'TM-' . strtoupper(bin2hex(random_bytes(5)));
+}
+
+function ai_usage_code_to_api(array $r): array {
+  return [
+    'id' => (int)$r['id'],
+    'code' => (string)$r['code'],
+    'note' => (string)($r['note'] ?? ''),
+    'totalCredits' => (int)$r['total_credits'],
+    'remainingCredits' => (int)$r['remaining_credits'],
+    'isActive' => (int)$r['is_active'] === 1,
+    'redeemed' => !empty($r['redeemed_at']),
+    'redeemedAt' => $r['redeemed_at'] ? (string)$r['redeemed_at'] : null,
+    'createdAt' => (string)($r['created_at'] ?? ''),
+  ];
+}
+
+function ai_redeem_usage_code(PDO $db, string $rawCode, array $settingsRow): array {
+  $code = normalize_usage_code($rawCode);
+  if (!valid_usage_code($code)) {
+    json_err('invalid_code', 400);
+  }
+  $ident = ai_client_identity(true);
+  $db->beginTransaction();
+  try {
+    $st = $db->prepare('SELECT * FROM ai_usage_codes WHERE code = ? LIMIT 1 FOR UPDATE');
+    $st->execute([$code]);
+    $row = $st->fetch();
+    if (!$row) {
+      $db->rollBack();
+      json_err('invalid_code', 404);
+    }
+    if ((int)$row['is_active'] !== 1) {
+      $db->rollBack();
+      json_err('code_revoked', 403);
+    }
+    if ((int)$row['remaining_credits'] <= 0) {
+      $db->rollBack();
+      json_err('code_exhausted', 409);
+    }
+
+    if ($row['redeemed_at'] !== null) {
+      $sameWallet = $ident['walletId'] !== '' && $row['wallet_id'] !== '' && hash_equals((string)$row['wallet_id'], $ident['walletId']);
+      $sameVisitor = $ident['visitor'] !== '' && $row['redeemed_by_visitor'] !== '' && hash_equals((string)$row['redeemed_by_visitor'], $ident['visitor']);
+      if ($sameWallet) {
+        $db->rollBack();
+        json_err('code_already_active', 409);
+      }
+      if (!$sameVisitor) {
+        $db->rollBack();
+        json_err('code_already_redeemed', 409);
+      }
+      // Same physical device recovering an unexhausted code after clearing browser storage/cookies
+      $upd = $db->prepare('UPDATE ai_usage_codes SET wallet_id = ?, redeemed_by_ip = ? WHERE id = ?');
+      $upd->execute([$ident['walletId'], $ident['ip'], (int)$row['id']]);
+    } else {
+      $upd = $db->prepare('UPDATE ai_usage_codes SET redeemed_at = NOW(), wallet_id = ?, redeemed_by_ip = ?, redeemed_by_visitor = ? WHERE id = ?');
+      $upd->execute([$ident['walletId'], $ident['ip'], $ident['visitor'], (int)$row['id']]);
+    }
+    $db->commit();
+  } catch (Throwable $e) {
+    if ($db->inTransaction()) $db->rollBack();
+    throw $e;
+  }
+
+  $status = ai_quota_status($db, $settingsRow, false, $ident);
+  return array_merge($status, [
+    'success' => true,
+    'code' => (string)$row['code'],
+    'addedCredits' => (int)$row['remaining_credits'],
+  ]);
+}
+
+function ai_consume_credit_after_generation(PDO $db, array $ident, string $today): bool {
+  $db->beginTransaction();
+  try {
+    // 1. Prefer active redeemed usage code credits first
+    $conds = [];
+    $args = [];
+    if ($ident['walletId'] !== '') {
+      $conds[] = 'wallet_id = ?';
+      $args[] = $ident['walletId'];
+    }
+    if ($ident['visitor'] !== '') {
+      $conds[] = '(redeemed_by_visitor = ? AND redeemed_by_visitor != "")';
+      $args[] = $ident['visitor'];
+    }
+    if ($conds) {
+      $sql = 'SELECT id FROM ai_usage_codes WHERE is_active = 1 AND remaining_credits > 0 AND (' . implode(' OR ', $conds) . ') ORDER BY redeemed_at ASC, id ASC LIMIT 1 FOR UPDATE';
+      $st = $db->prepare($sql);
+      $st->execute($args);
+      $codeId = $st->fetchColumn();
+      if ($codeId !== false) {
+        $upd = $db->prepare('UPDATE ai_usage_codes SET remaining_credits = remaining_credits - 1 WHERE id = ? AND is_active = 1 AND remaining_credits > 0');
+        $upd->execute([(int)$codeId]);
+        if ($upd->rowCount() === 1) {
+          $db->commit();
+          return true;
+        }
+      }
+    }
+
+    // 2. Otherwise consume today's 1 free daily generation
+    $uConds = [];
+    $uArgs = [$today];
+    if ($ident['ip'] !== '') {
+      $uConds[] = 'ip_address = ?';
+      $uArgs[] = $ident['ip'];
+    }
+    if ($ident['visitor'] !== '') {
+      $uConds[] = 'visitor_id = ?';
+      $uArgs[] = $ident['visitor'];
+    }
+    if ($ident['devToken'] !== '') {
+      $uConds[] = 'device_token = ?';
+      $uArgs[] = $ident['devToken'];
+    }
+    if ($uConds) {
+      $chkSql = 'SELECT COALESCE(MAX(used_count), 0) FROM ai_daily_usage WHERE usage_date = ? AND (' . implode(' OR ', $uConds) . ') FOR UPDATE';
+      $chk = $db->prepare($chkSql);
+      $chk->execute($uArgs);
+      if ((int)$chk->fetchColumn() >= AI_FREE_DAILY_LIMIT) {
+        $db->rollBack();
+        return false;
+      }
+    }
+    $ins = $db->prepare('INSERT INTO ai_daily_usage (usage_date, ip_address, visitor_id, device_token, used_count) VALUES (?, ?, ?, ?, 1)');
+    $ins->execute([$today, $ident['ip'], $ident['visitor'], $ident['devToken']]);
+    $db->commit();
+    return true;
+  } catch (Throwable $e) {
+    if ($db->inTransaction()) $db->rollBack();
+    throw $e;
+  }
 }
 
 function ai_build_stage_config(array $row): array {
@@ -304,11 +564,11 @@ function ai_http_request(string $method, string $url, array $headers = [], mixed
   ];
 }
 
-function ai_encode_reference_jpeg(string $filePath): ?string {
+function ai_encode_image_jpeg(string $filePath, int $maxSide, int $quality = 78, ?string $knownMime = null): ?string {
   if (!is_file($filePath)) return null;
   $info = @getimagesize($filePath);
   if ($info === false) return null;
-  $mime = (string)($info['mime'] ?? '');
+  $mime = $knownMime ?? (string)($info['mime'] ?? '');
 
   if (extension_loaded('gd')) {
     $src = gd_load_image($filePath, $mime);
@@ -318,7 +578,13 @@ function ai_encode_reference_jpeg(string $filePath): ?string {
         imagedestroy($src);
         $src = $oriented;
       }
-      $resized = gd_resize_proportional($src, AI_REF_MAX_WIDTH);
+      $curW = imagesx($src);
+      $curH = imagesy($src);
+      $targetMaxW = $maxSide;
+      if ($curH > $curW && $curH > $maxSide && $curH > 0) {
+        $targetMaxW = max(1, (int)round($curW * ($maxSide / $curH)));
+      }
+      $resized = gd_resize_proportional($src, $targetMaxW);
       $w = imagesx($resized);
       $h = imagesy($resized);
       $flat = imagecreatetruecolor($w, $h);
@@ -329,7 +595,7 @@ function ai_encode_reference_jpeg(string $filePath): ?string {
       if ($resized !== $src) imagedestroy($resized);
       imagedestroy($src);
       ob_start();
-      imagejpeg($flat, null, 76);
+      imagejpeg($flat, null, $quality);
       $bytes = ob_get_clean();
       imagedestroy($flat);
       if (is_string($bytes) && $bytes !== '') return $bytes;
@@ -341,14 +607,20 @@ function ai_encode_reference_jpeg(string $filePath): ?string {
       $im = new Imagick($filePath);
       imagick_auto_orient($im);
       $im->stripImage();
-      [$w, $h] = img_proportional_size($im->getImageWidth(), $im->getImageHeight(), AI_REF_MAX_WIDTH);
-      if ($w !== $im->getImageWidth()) {
+      $curW = $im->getImageWidth();
+      $curH = $im->getImageHeight();
+      $targetMaxW = $maxSide;
+      if ($curH > $curW && $curH > $maxSide && $curH > 0) {
+        $targetMaxW = max(1, (int)round($curW * ($maxSide / $curH)));
+      }
+      [$w, $h] = img_proportional_size($curW, $curH, $targetMaxW);
+      if ($w !== $curW) {
         $im->resizeImage($w, $h, Imagick::FILTER_LANCZOS, 1, false);
       }
       $im->setImageBackgroundColor(new ImagickPixel('#121014'));
       $im = $im->mergeImageLayers(Imagick::LAYERMETHOD_FLATTEN);
       $im->setImageFormat('jpeg');
-      $im->setImageCompressionQuality(76);
+      $im->setImageCompressionQuality($quality);
       $bytes = $im->getImageBlob();
       $im->clear();
       if (is_string($bytes) && $bytes !== '') return $bytes;
@@ -356,6 +628,67 @@ function ai_encode_reference_jpeg(string $filePath): ?string {
   }
 
   return null;
+}
+
+function ai_encode_reference_jpeg(string $filePath): ?string {
+  return ai_encode_image_jpeg($filePath, AI_REF_MAX_WIDTH, 76);
+}
+
+function ai_validate_location_upload(array $file, bool $requireUploaded = true): string {
+  $err = (int)($file['error'] ?? UPLOAD_ERR_NO_FILE);
+  if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+    json_err('location_too_large', 413);
+  }
+  if ($err !== UPLOAD_ERR_OK) {
+    json_err('location_upload_failed', 400);
+  }
+  if ((int)($file['size'] ?? 0) > AI_LOCATION_MAX_BYTES) {
+    json_err('location_too_large', 413);
+  }
+  $tmp = (string)($file['tmp_name'] ?? '');
+  if ($tmp === '' || !is_file($tmp)) {
+    json_err('location_upload_failed', 400);
+  }
+  if ($requireUploaded && !is_uploaded_file($tmp)) {
+    json_err('location_upload_failed', 400);
+  }
+  $actualSize = @filesize($tmp);
+  if (!is_int($actualSize) || $actualSize <= 0) {
+    json_err('location_upload_failed', 400);
+  }
+  if ($actualSize > AI_LOCATION_MAX_BYTES) {
+    json_err('location_too_large', 413);
+  }
+
+  $finfo = new finfo(FILEINFO_MIME_TYPE);
+  $mime = (string)$finfo->file($tmp);
+  $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
+  if (!in_array($mime, $allowedMimes, true)) {
+    json_err('location_bad_type', 415);
+  }
+
+  $info = @getimagesize($tmp);
+  if ($info === false) {
+    json_err('location_bad_image', 415);
+  }
+  $w = (int)$info[0];
+  $h = (int)$info[1];
+  if ($w < 32 || $h < 32 || $w > IMG_MAX_DIMENSION || $h > IMG_MAX_DIMENSION || ($w * $h) > IMG_MAX_PIXELS) {
+    json_err('location_bad_dimensions', 422);
+  }
+  return $mime;
+}
+
+function ai_prepare_location_photo(string $tmpPath, string $mime): array {
+  @ini_set('memory_limit', '256M');
+  $jpeg = ai_encode_image_jpeg($tmpPath, AI_LOCATION_MAX_WIDTH, 85, $mime);
+  if ($jpeg === null || $jpeg === '') {
+    json_err('location_bad_image', 415);
+  }
+  return [
+    'jpeg' => $jpeg,
+    'base64' => base64_encode($jpeg),
+  ];
 }
 
 function ai_resolve_upload_file(string $urlPath): ?string {
@@ -406,19 +739,41 @@ function ai_select_reference_projects(PDO $db, string $prompt): array {
   return $refs;
 }
 
-function ai_build_image_prompt(string $userPrompt, array $refs): string {
+function ai_build_image_prompt(string $userPrompt, array $refs, string $systemPrompt = '', bool $hasLocationPhoto = false): string {
   $parts = [];
-  $parts[] = 'Create a realistic, high-detail architectural photograph of a custom fabricated commercial sign for Tablosazi Maleki (تابلوسازی ملکی).';
-  if (!empty($refs)) {
-    $refLines = [];
-    foreach ($refs as $i => $r) {
-      $tagStr = !empty($r['tags']) ? ' [' . implode(', ', $r['tags']) . ']' : '';
-      $refLines[] = sprintf('#%d "%s" (%s%s)', $i + 1, $r['title'], $r['category'], $tagStr);
-    }
-    $parts[] = 'Draw visual craftsmanship, lighting glow quality, 3D letter depth, and material finish inspiration from these workshop portfolio projects: '
-      . implode(' | ', $refLines)
-      . '. Produce a brand-new original sign design inspired by the workshop style without copying any reference verbatim.';
+  $sys = trim($systemPrompt);
+  if ($sys !== '') {
+    $parts[] = "System Prompt:\n" . $sys;
   }
+
+  if ($hasLocationPhoto) {
+    $parts[] = 'Create a photorealistic architectural mockup placing a custom fabricated commercial sign for Tablosazi Maleki (تابلوسازی ملکی) directly onto the user\'s uploaded Target Location Photo.';
+    $parts[] = 'CRITICAL ENVIRONMENT PRESERVATION: Treat the uploaded Target Location Photo as the exact real-world installation environment. Preserve the original building facade, walls, doors, windows, neighboring structures, street, camera angle, perspective, and ambient lighting/shadows as accurately as possible. Modify ONLY the sign mounting area to realistically install the proposed sign with natural scale, perspective alignment, mounting fixtures, and realistic light glow/reflections cast onto adjacent surfaces.';
+    $parts[] = 'Image #1 is the user\'s Target Location Photo to preserve and place the sign onto; any additional reference images are Workshop Portfolio Style References for signage craftsmanship inspiration only.';
+    if (!empty($refs)) {
+      $refLines = [];
+      foreach ($refs as $i => $r) {
+        $tagStr = !empty($r['tags']) ? ' [' . implode(', ', $r['tags']) . ']' : '';
+        $refLines[] = sprintf('#%d "%s" (%s%s)', $i + 1, $r['title'], $r['category'], $tagStr);
+      }
+      $parts[] = 'Draw signage craftsmanship, lighting glow quality, 3D letter depth, and material finish inspiration strictly from these workshop portfolio projects ('
+        . implode(' | ', $refLines)
+        . '), without copying the backgrounds or buildings from those portfolio references.';
+    }
+  } else {
+    $parts[] = 'Create a realistic, high-detail architectural photograph of a custom fabricated commercial sign for Tablosazi Maleki (تابلوسازی ملکی).';
+    if (!empty($refs)) {
+      $refLines = [];
+      foreach ($refs as $i => $r) {
+        $tagStr = !empty($r['tags']) ? ' [' . implode(', ', $r['tags']) . ']' : '';
+        $refLines[] = sprintf('#%d "%s" (%s%s)', $i + 1, $r['title'], $r['category'], $tagStr);
+      }
+      $parts[] = 'Draw visual craftsmanship, lighting glow quality, 3D letter depth, and material finish inspiration from these workshop portfolio projects: '
+        . implode(' | ', $refLines)
+        . '. Produce a brand-new original sign design inspired by the workshop style without copying any reference verbatim.';
+    }
+  }
+
   $parts[] = 'Client Request: ' . $userPrompt;
   $parts[] = 'Ensure clean, legible lettering, realistic storefront or interior wall mounting, natural ambient reflections, and authentic signage fabrication materials (channel letters, neon flex, acrylic, brushed metal, LED lighting).';
   return implode("\n\n", $parts);
@@ -491,32 +846,53 @@ function ai_find_image_deep(mixed $node, int $depth = 0): ?string {
   return null;
 }
 
-function ai_call_openai_images(array $cfg, string $prompt, array $refs): array {
+function ai_call_openai_images(array $cfg, string $prompt, array $refs, ?array $locationPhoto = null): array {
   $tmpFiles = [];
   try {
-    // 1. Try /images/edits multipart when portfolio reference images are present
-    if (!empty($refs) && class_exists('CURLFile')) {
+    $allImages = [];
+    if ($locationPhoto !== null) {
+      $allImages[] = ['jpeg' => $locationPhoto['jpeg'], 'base64' => $locationPhoto['base64'], 'name' => 'location.jpg'];
+    }
+    foreach ($refs as $idx => $r) {
+      $allImages[] = ['jpeg' => $r['jpeg'], 'base64' => $r['base64'], 'name' => "ref_{$idx}.jpg"];
+    }
+
+    $tryEdits = static function (array $images) use ($cfg, $prompt, &$tmpFiles): array {
       $editUrl = ai_build_endpoint_url($cfg['baseUrl'], '/images/edits', $cfg['model']);
       $post = [
         'model' => $cfg['model'],
         'prompt' => mb_substr($prompt, 0, 32000),
         'size' => '1024x1024',
       ];
-      foreach ($refs as $idx => $r) {
+      foreach ($images as $idx => $img) {
         $tmp = tempnam(sys_get_temp_dir(), 'airef_');
         if ($tmp === false) continue;
         $jpgPath = $tmp . '.jpg';
         @rename($tmp, $jpgPath);
-        file_put_contents($jpgPath, $r['jpeg']);
+        file_put_contents($jpgPath, $img['jpeg']);
         $tmpFiles[] = $jpgPath;
-        $post[$idx === 0 && count($refs) === 1 ? 'image' : "image[$idx]"] = new CURLFile($jpgPath, 'image/jpeg', "ref_{$idx}.jpg");
+        $post[$idx === 0 && count($images) === 1 ? 'image' : "image[$idx]"] = new CURLFile($jpgPath, 'image/jpeg', $img['name']);
       }
-      $res = ai_http_request('POST', $editUrl, ai_build_headers($cfg), $post, 90);
+      return ai_http_request('POST', $editUrl, ai_build_headers($cfg), $post, 90);
+    };
+
+    // 1. Try /images/edits multipart when location photo and/or portfolio reference images are present
+    if (!empty($allImages) && class_exists('CURLFile')) {
+      $res = $tryEdits($allImages);
       if ($res['status'] >= 200 && $res['status'] < 300) {
-        $j = json_decode($res['body'], true);
-        $bytes = ai_find_image_deep($j);
+        $bytes = ai_find_image_deep(json_decode($res['body'], true));
         if (is_string($bytes) && $bytes !== '') {
           return ['ok' => true, 'bytes' => $bytes];
+        }
+      }
+      // If multi-image /images/edits failed and a location photo is present, retry /images/edits with the location photo alone
+      if ($locationPhoto !== null && count($allImages) > 1) {
+        $res = $tryEdits([$allImages[0]]);
+        if ($res['status'] >= 200 && $res['status'] < 300) {
+          $bytes = ai_find_image_deep(json_decode($res['body'], true));
+          if (is_string($bytes) && $bytes !== '') {
+            return ['ok' => true, 'bytes' => $bytes];
+          }
         }
       }
     }
@@ -530,9 +906,9 @@ function ai_call_openai_images(array $cfg, string $prompt, array $refs): array {
       'n' => 1,
       'size' => '1024x1024',
     ];
-    if (!empty($refs)) {
+    if (!empty($allImages)) {
       $withRef = $payload;
-      $withRef['image_url'] = 'data:image/jpeg;base64,' . $refs[0]['base64'];
+      $withRef['image_url'] = 'data:image/jpeg;base64,' . $allImages[0]['base64'];
       $res = ai_http_request('POST', $genUrl, $headers, json_encode($withRef, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 90);
       if ($res['status'] >= 200 && $res['status'] < 300) {
         $bytes = ai_find_image_deep(json_decode($res['body'], true));
@@ -563,12 +939,19 @@ function ai_call_openai_images(array $cfg, string $prompt, array $refs): array {
   }
 }
 
-function ai_call_openai_chat_image(array $cfg, string $prompt, array $refs): array {
+function ai_call_openai_chat_image(array $cfg, string $prompt, array $refs, ?array $locationPhoto = null): array {
   $url = ai_build_endpoint_url($cfg['baseUrl'], '/chat/completions', $cfg['model']);
   $headers = ai_build_headers($cfg, ['Content-Type: application/json']);
   $content = [];
+  if ($locationPhoto !== null) {
+    $content[] = ['type' => 'text', 'text' => 'TARGET LOCATION PHOTO (preserve this exact building, walls, windows, perspective, and ambient lighting; mount the proposed sign realistically onto this scene):'];
+    $content[] = ['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,' . $locationPhoto['base64']]];
+  }
   foreach ($refs as $i => $r) {
-    $content[] = ['type' => 'text', 'text' => sprintf('Workshop portfolio reference #%d (%s):', $i + 1, $r['title'])];
+    $label = $locationPhoto !== null
+      ? sprintf('WORKSHOP PORTFOLIO STYLE REFERENCE #%d (%s — use only for sign style/material inspiration, NOT background):', $i + 1, $r['title'])
+      : sprintf('Workshop portfolio reference #%d (%s):', $i + 1, $r['title']);
+    $content[] = ['type' => 'text', 'text' => $label];
     $content[] = ['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,' . $r['base64']]];
   }
   $content[] = ['type' => 'text', 'text' => $prompt];
@@ -593,12 +976,19 @@ function ai_call_openai_chat_image(array $cfg, string $prompt, array $refs): arr
   return ['ok' => true, 'bytes' => $bytes];
 }
 
-function ai_call_gemini_image(array $cfg, string $prompt, array $refs): array {
+function ai_call_gemini_image(array $cfg, string $prompt, array $refs, ?array $locationPhoto = null): array {
   $url = ai_build_endpoint_url($cfg['baseUrl'], '/models/{{model}}:generateContent', $cfg['model']);
   $headers = ai_build_headers($cfg, ['Content-Type: application/json']);
   $parts = [];
+  if ($locationPhoto !== null) {
+    $parts[] = ['text' => 'TARGET LOCATION PHOTO (preserve this exact building, walls, windows, perspective, and ambient lighting; mount the proposed sign realistically onto this scene):'];
+    $parts[] = ['inlineData' => ['mimeType' => 'image/jpeg', 'data' => $locationPhoto['base64']]];
+  }
   foreach ($refs as $i => $r) {
-    $parts[] = ['text' => sprintf('Workshop portfolio reference #%d (%s):', $i + 1, $r['title'])];
+    $label = $locationPhoto !== null
+      ? sprintf('WORKSHOP PORTFOLIO STYLE REFERENCE #%d (%s — use only for sign style/material inspiration, NOT background):', $i + 1, $r['title'])
+      : sprintf('Workshop portfolio reference #%d (%s):', $i + 1, $r['title']);
+    $parts[] = ['text' => $label];
     $parts[] = ['inlineData' => ['mimeType' => 'image/jpeg', 'data' => $r['base64']]];
   }
   $parts[] = ['text' => $prompt];
@@ -688,22 +1078,23 @@ function ai_test_connection(array $cfg): array {
   return ['ok' => false, 'status' => (int)($res['status'] ?? 502), 'detail' => (string)($res['detail'] ?? 'connection_failed')];
 }
 
-function ai_generate_sign_design(PDO $db, array $input): array {
-  $row = ai_get_settings_row($db);
+function ai_generate_sign_design(PDO $db, array $input, ?array $settingsRow = null, ?array $locationPhoto = null): array {
+  $row = $settingsRow ?? ai_get_settings_row($db);
   if ((int)($row['enabled'] ?? 1) !== 1) json_err('ai_disabled', 503);
   if (!ai_is_configured_row($row)) json_err('ai_not_configured', 503);
 
   $prompt = clean_str($input['prompt'] ?? '', 1500);
   if (mb_strlen($prompt) < 3) json_err('prompt_required', 400);
 
+  $systemPrompt = trim((string)($row['system_prompt'] ?? ''));
   $cfg = ai_build_stage_config($row);
   $refs = ai_select_reference_projects($db, $prompt);
-  $fullPrompt = ai_build_image_prompt($prompt, $refs);
+  $fullPrompt = ai_build_image_prompt($prompt, $refs, $systemPrompt, $locationPhoto !== null);
 
   $res = match ($cfg['protocol']) {
-    'gemini_native' => ai_call_gemini_image($cfg, $fullPrompt, $refs),
-    'openai_chat' => ai_call_openai_chat_image($cfg, $fullPrompt, $refs),
-    default => ai_call_openai_images($cfg, $fullPrompt, $refs),
+    'gemini_native' => ai_call_gemini_image($cfg, $fullPrompt, $refs, $locationPhoto),
+    'openai_chat' => ai_call_openai_chat_image($cfg, $fullPrompt, $refs, $locationPhoto),
+    default => ai_call_openai_images($cfg, $fullPrompt, $refs, $locationPhoto),
   };
 
   if (empty($res['ok']) || empty($res['bytes'])) {

@@ -39,10 +39,13 @@ function route_key(string $method, string $path): string {
   if ($path === '/footer') return $method . ' /footer';
   if ($path === '/ai/status') return 'GET /ai/status';
   if ($path === '/ai/generate') return 'POST /ai/generate';
+  if ($path === '/ai/redeem') return 'POST /ai/redeem';
   if ($path === '/admin/ai-settings') return $method . ' /admin/ai-settings';
   if ($path === '/admin/ai-settings/import-key') return 'POST /admin/ai-settings/import-key';
   if ($path === '/admin/ai-settings/test') return 'POST /admin/ai-settings/test';
   if ($path === '/admin/ai-settings/models') return 'POST /admin/ai-settings/models';
+  if ($path === '/admin/ai-codes') return $method . ' /admin/ai-codes';
+  if (preg_match('#^/admin/ai-codes/(\d+)$#u', $path)) return $method . ' /admin/ai-codes_one';
   return $method . ' ' . $path;
 }
 
@@ -338,37 +341,98 @@ try {
     json_ok(['content' => $out]);
   }
 
-  // ---- AI Sign Designer (public status + generation) ----
+  // ---- AI Sign Designer (1 free daily quota + redeemable usage codes) ----
   if ($rk === 'GET /ai/status') {
     $db = pdo();
     $row = ai_get_settings_row($db);
-    json_ok([
-      'enabled' => (int)($row['enabled'] ?? 1) === 1,
-      'configured' => ai_is_configured_row($row),
-      'maxReferences' => AI_MAX_REFERENCES,
-      'dailyLimit' => (int)($row['daily_limit'] ?? 20),
-    ]);
+    json_ok(ai_quota_status($db, $row, true));
+  }
+
+  if ($rk === 'POST /ai/redeem') {
+    $ip = get_client_ip();
+    if (!rate_limit("ai_redeem:$ip", 15, 60)) json_err('rate_limited', 429, ['retryAfter' => 60]);
+    $db = pdo();
+    $row = ai_get_settings_row($db);
+    if ((int)($row['enabled'] ?? 1) !== 1) json_err('ai_disabled', 503);
+    $b = read_json_body();
+    $rawCode = (string)($b['code'] ?? '');
+    json_ok(ai_redeem_usage_code($db, $rawCode, $row));
   }
 
   if ($rk === 'POST /ai/generate') {
     @set_time_limit(110);
+    $contentType = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
+    $isMultipart = str_contains($contentType, 'multipart/form-data');
+    $contentLen = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+    if ($isMultipart && empty($_POST) && empty($_FILES) && $contentLen > AI_LOCATION_MAX_BYTES) {
+      json_err('location_too_large', 413);
+    }
+
     $db = pdo();
     $row = ai_get_settings_row($db);
     if ((int)($row['enabled'] ?? 1) !== 1) json_err('ai_disabled', 503);
     if (!ai_is_configured_row($row)) json_err('ai_not_configured', 503);
-    $b = read_json_body();
+
+    $b = $isMultipart ? $_POST : read_json_body();
     $prompt = clean_str($b['prompt'] ?? '', 1500);
     if (mb_strlen($prompt) < 3) json_err('prompt_required', 400);
-    if (!is_admin()) {
-      $ip = get_client_ip();
-      if (!rate_limit("ai_burst:$ip", 6, 60)) json_err('rate_limited', 429, ['retryAfter' => 60]);
-      $daily = (int)($row['daily_limit'] ?? 20);
-      if ($daily > 0 && !rate_limit("ai_daily:$ip", $daily, 86400)) {
-        json_err('ai_daily_limit', 429, ['retryAfter' => 86400]);
+
+    $locationFile = $_FILES['locationImage'] ?? null;
+    $hasLocationUpload = is_array($locationFile) && (int)($locationFile['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+    $locationTmp = '';
+    $locationMime = '';
+    if ($hasLocationUpload) {
+      $locationMime = ai_validate_location_upload($locationFile, true);
+      $locationTmp = (string)$locationFile['tmp_name'];
+    }
+
+    try {
+      $ident = ai_client_identity(true);
+      if (!rate_limit("ai_burst:" . $ident['ip'], 10, 60)) {
+        json_err('rate_limited', 429, ['retryAfter' => 60]);
+      }
+
+      $lockKey = 'ai_gen_' . sha1($ident['ip'] . '|' . $ident['visitor']);
+      $gotLock = false;
+      try {
+        $lkSt = $db->prepare('SELECT GET_LOCK(?, 0)');
+        $lkSt->execute([$lockKey]);
+        $gotLock = ((int)$lkSt->fetchColumn() === 1);
+      } catch (Throwable $e) {
+        $gotLock = true;
+      }
+      if (!$gotLock) {
+        json_err('rate_limited', 429, ['retryAfter' => 10]);
+      }
+
+      try {
+        $status = ai_quota_status($db, $row, false, $ident);
+        if ($status['totalAvailable'] <= 0) {
+          json_err('ai_daily_quota_exceeded', 429, ['quota' => $status]);
+        }
+
+        $locationPhoto = $hasLocationUpload ? ai_prepare_location_photo($locationTmp, $locationMime) : null;
+        $res = ai_generate_sign_design($db, ['prompt' => $prompt], $row, $locationPhoto);
+        $deducted = ai_consume_credit_after_generation($db, $ident, ai_today_date());
+        if (!$deducted) {
+          $genPath = uploads_dir() . '/ai/' . basename((string)($res['imageUrl'] ?? ''));
+          if (is_file($genPath)) @unlink($genPath);
+          json_err('ai_daily_quota_exceeded', 429, ['quota' => ai_quota_status($db, $row, false, $ident)]);
+        }
+
+        $res['quota'] = ai_quota_status($db, $row, false, $ident);
+        json_ok($res);
+      } finally {
+        try {
+          $rel = $db->prepare('SELECT RELEASE_LOCK(?)');
+          $rel->execute([$lockKey]);
+        } catch (Throwable $e) {}
+      }
+    } finally {
+      if ($locationTmp !== '' && is_file($locationTmp)) {
+        @unlink($locationTmp);
       }
     }
-    $res = ai_generate_sign_design($db, $b);
-    json_ok($res);
   }
 
   // ---- admin auth ----
@@ -800,8 +864,9 @@ try {
       if ($rawBase !== '' && $baseUrl === '') json_err('invalid_base_url', 400);
     }
 
-    $dailyLimit = array_key_exists('dailyLimit', $b) ? page_int($b['dailyLimit'], 20, 0, 1000) : (int)($cur['daily_limit'] ?? 20);
-    if (array_key_exists('dailyLimit', $b) && (int)$b['dailyLimit'] === 0) $dailyLimit = 0;
+    $systemPrompt = array_key_exists('systemPrompt', $b)
+      ? clean_str((string)$b['systemPrompt'], 4000)
+      : (string)($cur['system_prompt'] ?? '');
 
     $enc = (string)($cur['api_key_enc'] ?? '');
     $hint = (string)($cur['api_key_hint'] ?? '');
@@ -815,8 +880,8 @@ try {
       $hint = ai_mask_key($rawKey);
     }
 
-    $st = $db->prepare("INSERT INTO ai_settings (id, enabled, provider, protocol, capability_mode, model, base_url, api_key_enc, api_key_hint, extra_headers_json, extra_body_json, custom_request_template, secondary_api_key_enc, secondary_extra_body_json, system_prompt, daily_limit) VALUES (1, ?, 'custom', ?, 'image', ?, ?, ?, ?, '', '', '', '', '', '', ?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled), protocol=VALUES(protocol), capability_mode='image', model=VALUES(model), base_url=VALUES(base_url), api_key_enc=VALUES(api_key_enc), api_key_hint=VALUES(api_key_hint), daily_limit=VALUES(daily_limit)");
-    $st->execute([$enabled, $protocol, $model, $baseUrl, $enc, $hint, $dailyLimit]);
+    $st = $db->prepare("INSERT INTO ai_settings (id, enabled, provider, protocol, capability_mode, model, base_url, api_key_enc, api_key_hint, extra_headers_json, extra_body_json, custom_request_template, secondary_api_key_enc, secondary_extra_body_json, system_prompt, daily_limit) VALUES (1, ?, 'custom', ?, 'image', ?, ?, ?, ?, '', '', '', '', '', ?, 1) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled), protocol=VALUES(protocol), capability_mode='image', model=VALUES(model), base_url=VALUES(base_url), api_key_enc=VALUES(api_key_enc), api_key_hint=VALUES(api_key_hint), system_prompt=VALUES(system_prompt), daily_limit=1");
+    $st->execute([$enabled, $protocol, $model, $baseUrl, $enc, $hint, $systemPrompt]);
     json_ok(['success' => true, 'settings' => ai_settings_for_admin(ai_get_settings_row($db))]);
   }
 
@@ -886,6 +951,83 @@ try {
       ]);
     }
     json_ok(['ok' => true, 'modelFound' => !empty($test['modelFound'])]);
+  }
+
+  // ---- Admin Redeemable AI Usage Codes ----
+  if ($rk === 'GET /admin/ai-codes') {
+    require_admin();
+    $db = pdo();
+    $rows = $db->query('SELECT id, code, note, total_credits, remaining_credits, is_active, redeemed_at, created_at FROM ai_usage_codes ORDER BY created_at DESC, id DESC')->fetchAll();
+    json_ok(['codes' => array_map('ai_usage_code_to_api', $rows)]);
+  }
+
+  if ($rk === 'POST /admin/ai-codes') {
+    require_admin();
+    $b = read_json_body();
+    $credits = (int)($b['credits'] ?? 0);
+    if ($credits < 1 || $credits > 10000) json_err('invalid_credits', 400);
+    $note = clean_str($b['note'] ?? '', 120);
+    $db = pdo();
+    $customCode = normalize_usage_code($b['code'] ?? '');
+    if ($customCode !== '') {
+      if (!valid_usage_code($customCode)) json_err('invalid_code', 400);
+      $chk = $db->prepare('SELECT 1 FROM ai_usage_codes WHERE code = ? LIMIT 1');
+      $chk->execute([$customCode]);
+      if ($chk->fetch()) json_err('code_exists', 409);
+      $code = $customCode;
+    } else {
+      $code = ai_generate_unique_usage_code($db);
+    }
+
+    try {
+      $ins = $db->prepare('INSERT INTO ai_usage_codes (code, note, total_credits, remaining_credits, is_active) VALUES (?, ?, ?, ?, 1)');
+      $ins->execute([$code, $note, $credits, $credits]);
+    } catch (PDOException $e) {
+      if ((string)$e->getCode() === '23000') json_err('code_exists', 409);
+      throw $e;
+    }
+    $id = (int)$db->lastInsertId();
+    $st = $db->prepare('SELECT id, code, note, total_credits, remaining_credits, is_active, redeemed_at, created_at FROM ai_usage_codes WHERE id = ? LIMIT 1');
+    $st->execute([$id]);
+    $row = $st->fetch();
+    json_ok(['success' => true, 'code' => ai_usage_code_to_api($row)]);
+  }
+
+  if ($rk === 'PUT /admin/ai-codes_one' || $rk === 'DELETE /admin/ai-codes_one') {
+    require_admin();
+    preg_match('#^/admin/ai-codes/(\d+)$#u', $path, $m);
+    $id = (int)($m[1] ?? 0);
+    if ($id <= 0) json_err('invalid_id', 400);
+    $db = pdo();
+    if ($method === 'DELETE') {
+      $del = $db->prepare('DELETE FROM ai_usage_codes WHERE id = ?');
+      $del->execute([$id]);
+      if ($del->rowCount() === 0) json_err('not_found', 404);
+      json_ok(['success' => true]);
+    }
+    $chk = $db->prepare('SELECT id, code, note, total_credits, remaining_credits, is_active, redeemed_at, created_at FROM ai_usage_codes WHERE id = ? LIMIT 1');
+    $chk->execute([$id]);
+    $existing = $chk->fetch();
+    if (!$existing) json_err('not_found', 404);
+
+    $b = read_json_body();
+    $fields = [];
+    $args = [];
+    if (array_key_exists('isActive', $b)) {
+      $fields[] = 'is_active = ?';
+      $args[] = as_bool($b['isActive']);
+    }
+    if (array_key_exists('note', $b)) {
+      $fields[] = 'note = ?';
+      $args[] = clean_str($b['note'], 120);
+    }
+    if (!$fields) json_err('empty', 400);
+    $args[] = $id;
+    $upd = $db->prepare('UPDATE ai_usage_codes SET ' . implode(', ', $fields) . ' WHERE id = ?');
+    $upd->execute($args);
+    $chk->execute([$id]);
+    $updated = $chk->fetch();
+    json_ok(['success' => true, 'code' => ai_usage_code_to_api($updated)]);
   }
 
   json_err('not_found', 404);

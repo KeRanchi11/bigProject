@@ -3,7 +3,7 @@
 // PHP 8.1 compatible.
 declare(strict_types=1);
 
-const SCHEMA_VERSION = '1.5.0';
+const SCHEMA_VERSION = '1.7.0';
 
 function schema_storage_dir(): string {
   $dir = __DIR__ . '/../storage';
@@ -135,6 +135,7 @@ function db_init_tables(): void {
   migrate_projects_share_code_once();
   migrate_ai_settings_once();
   migrate_ai_settings_v2_once();
+  migrate_ai_quota_cleanup_once();
 }
 
 // One-time, non-destructive: copy About texts into the dedicated table on first run.
@@ -303,7 +304,7 @@ function migrate_ai_settings_once(): void {
     $n = (int)$db->query('SELECT COUNT(*) AS c FROM ai_settings')->fetch()['c'];
     if ($n > 0) return;
     $defaultPrompt = 'طراحی رئال و حرفه‌ای تابلوی تبلیغاتی قابل ساخت در کارگاه تابلوسازی ملکی با جزئیات دقیق نورپردازی، متریال باکیفیت و نصب واقعی روی نما یا فضای داخلی.';
-    $ins = $db->prepare("INSERT INTO ai_settings (id, enabled, provider, model, base_url, api_key_enc, api_key_hint, extra_headers_json, extra_body_json, custom_request_template, secondary_api_key_enc, secondary_extra_body_json, system_prompt, daily_limit) VALUES (1, 1, 'gemini', 'gemini-2.5-flash-image', '', '', '', '', '', '', '', '', ?, 20)");
+    $ins = $db->prepare("INSERT INTO ai_settings (id, enabled, provider, model, base_url, api_key_enc, api_key_hint, extra_headers_json, extra_body_json, custom_request_template, secondary_api_key_enc, secondary_extra_body_json, system_prompt, daily_limit) VALUES (1, 1, 'gemini', 'gemini-2.5-flash-image', '', '', '', '', '', '', '', '', ?, 1)");
     $ins->execute([$defaultPrompt]);
   } catch (Throwable $e) {}
 }
@@ -356,6 +357,20 @@ function migrate_ai_settings_v2_once(): void {
       $up = $db->prepare('UPDATE ai_settings SET protocol = ? WHERE id = 1');
       $up->execute([$proto]);
     }
+  } catch (Throwable $e) {}
+}
+
+// One-time cleanup: remove old user-account access columns/table in favor of daily quota + usage codes.
+function migrate_ai_quota_cleanup_once(): void {
+  try {
+    $db = pdo();
+    foreach (['require_auth', 'allow_registration'] as $col) {
+      $st = $db->query("SHOW COLUMNS FROM ai_settings LIKE " . $db->quote($col))->fetchAll();
+      if (!empty($st)) {
+        $db->exec("ALTER TABLE ai_settings DROP COLUMN `$col`");
+      }
+    }
+    $db->exec("DROP TABLE IF EXISTS users");
   } catch (Throwable $e) {}
 }
 
@@ -499,6 +514,36 @@ CREATE TABLE IF NOT EXISTS ai_settings (
   daily_limit INT UNSIGNED NOT NULL DEFAULT 20,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT chk_ai_single CHECK (id = 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS ai_daily_usage (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  usage_date DATE NOT NULL,
+  ip_address VARCHAR(45) NOT NULL DEFAULT '',
+  visitor_id VARCHAR(64) NOT NULL DEFAULT '',
+  device_token VARCHAR(64) NOT NULL DEFAULT '',
+  used_count INT UNSIGNED NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_date_ip (usage_date, ip_address),
+  INDEX idx_date_visitor (usage_date, visitor_id),
+  INDEX idx_date_token (usage_date, device_token)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS ai_usage_codes (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(32) NOT NULL UNIQUE,
+  note VARCHAR(120) NOT NULL DEFAULT '',
+  total_credits INT UNSIGNED NOT NULL,
+  remaining_credits INT UNSIGNED NOT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  wallet_id VARCHAR(64) NOT NULL DEFAULT '',
+  redeemed_at DATETIME NULL,
+  redeemed_by_ip VARCHAR(45) NOT NULL DEFAULT '',
+  redeemed_by_visitor VARCHAR(64) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_wallet_active (wallet_id, is_active, remaining_credits),
+  INDEX idx_visitor_active (redeemed_by_visitor, is_active, remaining_credits),
+  INDEX idx_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 SQL;
 }

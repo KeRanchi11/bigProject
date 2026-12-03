@@ -1,21 +1,64 @@
-import { AlertCircle, Download, Loader2, MessageCircle, Sparkles, Wand2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { AlertCircle, Download, ImagePlus, Loader2, Lock, MessageCircle, Sparkles, Ticket, Trash2, Wand2, X } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
 import { useLiveEdit, useSiteData } from '../context/SiteDataContext';
 import { api } from '../lib/api';
+import { faNum } from '../lib/pricing';
 import EditableText, { EditSafe } from './ui/EditableText';
 
+const QUOTA_EXHAUSTED_MSG = 'سهمیه رایگان روزانه شما به پایان رسیده است. اگر می‌خواهید دوباره از این سرویس استفاده کنید، لطفاً فردا برگردید. در صورتی که مایل به طراحی‌های بیشتر هستید، لطفاً با مدیر وب‌سایت تماس بگیرید.';
+const MAX_LOCATION_BYTES = 12 * 1024 * 1024;
+const ALLOWED_LOCATION_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
+
+function formatFileSizeFa(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024 * 1024) {
+    return `${faNum(Math.max(1, Math.round(bytes / 1024)))} کیلوبایت`;
+  }
+  const mb = bytes / (1024 * 1024);
+  return `${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(mb)} مگابایت`;
+}
+
+function redeemErrorText(err) {
+  const c = err?.code || '';
+  if (c === 'invalid_code') return 'کد واردشده معتبر نیست';
+  if (c === 'code_revoked') return 'این کد توسط مدیر لغو یا غیرفعال شده است';
+  if (c === 'code_exhausted') return 'اعتبار این کد به پایان رسیده است';
+  if (c === 'code_already_active') return 'این کد هم‌اکنون برای شما فعال است';
+  if (c === 'code_already_redeemed') return 'این کد قبلاً توسط کاربر دیگری استفاده شده است';
+  if (c === 'rate_limited') return 'تلاش بیش از حد — کمی بعد دوباره امتحان کنید';
+  return 'امکان ثبت کد وجود نداشت';
+}
+
 export default function SignDesigner({
-  aiStatus = { enabled: true, configured: false },
+  aiStatus = { enabled: true, configured: false, freeDailyLimit: 1, freeUsedToday: 0, freeRemaining: 1, codeCredits: 0, totalAvailable: 1, canGenerate: false },
   whatsapp = '989121234567',
   notify,
+  onQuotaChanged,
 }) {
   const { editMode } = useLiveEdit();
   const site = useSiteData();
+  const fileInputId = useId();
   const [prompt, setPrompt] = useState('');
+  const [locationFile, setLocationFile] = useState(null);
+  const [locationPreview, setLocationPreview] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [result, setResult] = useState(null);
   const [zoomed, setZoomed] = useState(false);
+
+  const [codeInput, setCodeInput] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+  const [redeemFeedback, setRedeemFeedback] = useState(null);
+
+  useEffect(() => {
+    if (!locationFile) {
+      setLocationPreview('');
+      return undefined;
+    }
+    const url = URL.createObjectURL(locationFile);
+    setLocationPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [locationFile]);
 
   useEffect(() => {
     if (!zoomed) return;
@@ -24,11 +67,66 @@ export default function SignDesigner({
     return () => window.removeEventListener('keydown', onKey);
   }, [zoomed]);
 
+  const isEnabled = !!aiStatus?.enabled;
+  const isConfigured = !!aiStatus?.configured;
+  const freeRemaining = Number(aiStatus?.freeRemaining ?? 0);
+  const codeCredits = Number(aiStatus?.codeCredits ?? 0);
+  const totalAvailable = Number(aiStatus?.totalAvailable ?? (freeRemaining + codeCredits));
+  const quotaExhausted = isEnabled && isConfigured && totalAvailable <= 0;
+
+  const handleLocationChange = (e) => {
+    const file = e.target.files?.[0] || null;
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > MAX_LOCATION_BYTES) {
+      notify?.('حجم عکس محل نصب نباید بیشتر از ۱۲ مگابایت باشد');
+      return;
+    }
+    if (file.type && !ALLOWED_LOCATION_TYPES.includes(file.type.toLowerCase())) {
+      notify?.('فرمت فایل انتخاب‌شده پشتیبانی نمی‌شود (فقط JPG، PNG، WebP)');
+      return;
+    }
+    setLocationFile(file);
+  };
+
+  const handleRedeem = async (e) => {
+    e.preventDefault();
+    if (editMode || redeeming) return;
+    const clean = codeInput.trim();
+    if (clean.length < 4) {
+      notify?.('لطفاً کد اعتبار را وارد کنید');
+      return;
+    }
+    setRedeeming(true);
+    setRedeemFeedback(null);
+    try {
+      const res = await api.aiRedeem(clean);
+      setCodeInput('');
+      onQuotaChanged?.(res);
+      const added = Number(res?.addedCredits ?? 0);
+      const msg = added > 0
+        ? `کد ثبت شد — ${faNum(added)} اعتبار طراحی به حساب شما اضافه شد`
+        : 'کد اعتبار با موفقیت فعال شد';
+      setRedeemFeedback({ ok: true, text: msg });
+      notify?.(msg);
+    } catch (err) {
+      const msg = redeemErrorText(err);
+      setRedeemFeedback({ ok: false, text: msg });
+      notify?.(msg);
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
   const generate = async (e) => {
     e.preventDefault();
     if (editMode || busy) return;
-    if (!aiStatus?.configured) {
+    if (!isEnabled || !isConfigured) {
       notify?.('طراحی هوشمند در حال حاضر در دسترس نیست');
+      return;
+    }
+    if (totalAvailable <= 0) {
+      notify?.(QUOTA_EXHAUSTED_MSG);
       return;
     }
     const clean = prompt.trim();
@@ -36,21 +134,39 @@ export default function SignDesigner({
       notify?.('لطفاً توضیح تابلوی مورد نظر خود را بنویسید');
       return;
     }
+    if (locationFile && locationFile.size > MAX_LOCATION_BYTES) {
+      notify?.('حجم عکس محل نصب نباید بیشتر از ۱۲ مگابایت باشد');
+      return;
+    }
     setErrorMsg('');
     setResult(null);
     setBusy(true);
     try {
-      const res = await api.aiGenerate({ prompt: clean });
+      const res = await api.aiGenerate({
+        prompt: clean,
+        ...(locationFile ? { locationImage: locationFile } : {}),
+      });
       if (!res?.imageUrl) throw new Error('no_image_returned');
       setResult({ imageUrl: res.imageUrl, prompt: clean });
+      onQuotaChanged?.(res.quota || null);
       notify?.('طرح تابلوی شما آماده شد');
     } catch (err) {
       const code = err?.code || '';
       let msg = 'امکان ساخت تصویر در این لحظه وجود نداشت — لطفاً دوباره تلاش کنید';
-      if (code === 'ai_daily_limit' || code === 'rate_limited') {
-        msg = 'سقف مجاز درخواست طراحی برای امروز تکمیل شده است';
+      if (code === 'ai_daily_quota_exceeded') {
+        msg = QUOTA_EXHAUSTED_MSG;
+        onQuotaChanged?.(err?.data?.quota || null);
+      } else if (code === 'location_too_large') {
+        msg = 'حجم عکس محل نصب نباید بیشتر از ۱۲ مگابایت باشد';
+      } else if (code === 'location_bad_type' || code === 'location_bad_image' || code === 'location_bad_dimensions') {
+        msg = 'تصویر انتخاب‌شده معتبر نیست یا فرمت آن پشتیبانی نمی‌شود';
+      } else if (code === 'location_upload_failed') {
+        msg = 'خطا در آپلود عکس محل نصب — لطفاً دوباره تلاش کنید';
+      } else if (code === 'rate_limited') {
+        msg = 'تعداد درخواست‌ها زیاد است — لطفاً چند لحظه صبر کنید';
       } else if (code === 'ai_not_configured' || code === 'ai_disabled') {
         msg = 'طراحی هوشمند در حال حاضر فعال نیست';
+        onQuotaChanged?.(null);
       } else if (err?.data?.detail) {
         msg = err.data.detail;
       }
@@ -73,6 +189,10 @@ export default function SignDesigner({
     )
     : '#';
 
+  const contactAdminHref = 'https://wa.me/' + (whatsapp || '989121234567') + '?text=' + encodeURIComponent(
+    'سلام، سهمیه رایگان طراحی هوشمند من تمام شده است و درخواست کد اعتبار اضافه دارم.'
+  );
+
   return (
     <section id="ai-design" className="stack-sm">
       <div className="text-center max-w-2xl mx-auto">
@@ -92,39 +212,188 @@ export default function SignDesigner({
         </p>
       </div>
 
-      <div className="card pad-lg max-w-3xl mx-auto w-full grid gap-5">
-        <form onSubmit={generate} className="grid gap-3">
-          <textarea
-            className="inp leading-7 text-sm md:text-base"
-            rows={3}
-            placeholder={promptPh}
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            maxLength={1500}
-            aria-label="توضیح طرح تابلو"
-          />
-
-          {!aiStatus?.configured && (
-            <p className="mut text-xs text-center">طراحی هوشمند در حال حاضر غیرفعال است.</p>
-          )}
-
-          <div className="flex justify-center">
-            <EditSafe
-              type="submit"
-              disabled={busy || !aiStatus?.configured}
-              className="btn-acc w-full sm:w-auto sm:min-w-[220px] disabled:opacity-60"
-            >
-              {busy ? <Loader2 size={18} className="animate-spin" /> : <Wand2 size={18} />}
-              <span>{busy ? 'در حال طراحی…' : 'طراحی کن'}</span>
-            </EditSafe>
+      <div className="card pad-lg max-w-3xl mx-auto w-full grid gap-4">
+        {!isEnabled && (
+          <div className="rounded-2xl border border-[var(--line)] p-6 text-center grid place-items-center gap-2 bg-[var(--bg)]">
+            <Lock size={22} className="mut" />
+            <p className="font-bold text-sm">بخش طراحی هوشمند در حال حاضر غیرفعال است.</p>
           </div>
-        </form>
+        )}
+
+        {isEnabled && !isConfigured && (
+          <div className="rounded-2xl border border-[var(--line)] p-6 text-center grid place-items-center gap-2 bg-[var(--bg)]">
+            <Sparkles size={22} className="mut" />
+            <p className="mut text-xs">طراحی هوشمند در حال حاضر غیرفعال است.</p>
+          </div>
+        )}
+
+        {isEnabled && isConfigured && (
+          <>
+            {!quotaExhausted ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--bg)]">
+                <span className="mut">سهمیه طراحی در دسترس:</span>
+                <span className="font-bold inline-flex items-center gap-2" style={{ color: 'var(--acc)' }}>
+                  {codeCredits > 0 ? (
+                    <>
+                      <span>{faNum(codeCredits)} اعتبار کد</span>
+                      {freeRemaining > 0 && <span className="mut font-normal">+ {faNum(freeRemaining)} رایگان امروز</span>}
+                    </>
+                  ) : (
+                    <span>{faNum(freeRemaining)} طرح رایگان امروز</span>
+                  )}
+                </span>
+              </div>
+            ) : (
+              <div
+                className="rounded-xl border p-3.5 text-xs sm:text-sm leading-7 grid gap-2.5 bg-[var(--bg)]"
+                style={{ borderColor: 'var(--acc)' }}
+                role="status"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertCircle size={18} className="shrink-0 mt-1" style={{ color: 'var(--acc)' }} />
+                  <p className="m-0">{QUOTA_EXHAUSTED_MSG}</p>
+                </div>
+                <div className="flex justify-end">
+                  <a
+                    href={contactAdminHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-ghost !min-h-[36px] !py-1.5 !px-3.5 text-xs"
+                  >
+                    <MessageCircle size={14} style={{ color: 'var(--acc)' }} />
+                    <span>تماس با مدیر وب‌سایت</span>
+                  </a>
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={generate} className="grid gap-3">
+              <textarea
+                className="inp leading-7 text-sm md:text-base"
+                rows={3}
+                placeholder={promptPh}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                maxLength={1500}
+                aria-label="توضیح طرح تابلو"
+              />
+
+              {/* Optional location photo upload for realistic on-site mockup */}
+              <div className="grid gap-2">
+                <input
+                  id={fileInputId}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                  className="hidden"
+                  disabled={busy || editMode}
+                  onChange={handleLocationChange}
+                />
+                {!locationFile ? (
+                  <label
+                    htmlFor={fileInputId}
+                    className={
+                      'rounded-xl border border-dashed border-[var(--line)] bg-[var(--bg)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs transition-colors '
+                      + (busy || editMode ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:border-[var(--acc)]')
+                    }
+                  >
+                    <span className="inline-flex items-center gap-2 font-medium">
+                      <ImagePlus size={16} style={{ color: 'var(--acc)' }} />
+                      <span>آپلود عکس محل نصب تابلو (اختیاری)</span>
+                    </span>
+                    <span className="mut">حداکثر ۱۲ مگابایت · JPG / PNG / WebP</span>
+                  </label>
+                ) : (
+                  <div className="rounded-xl border border-[var(--line)] bg-[var(--bg)] p-2.5 flex items-center gap-3">
+                    {locationPreview && (
+                      <img
+                        src={locationPreview}
+                        alt={locationFile.name}
+                        className="w-14 h-14 rounded-lg object-cover border border-[var(--line)] shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1 grid gap-0.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <b className="text-xs truncate" dir="ltr">{locationFile.name}</b>
+                        <span className="mut text-[11px] shrink-0">{formatFileSizeFa(locationFile.size)}</span>
+                      </div>
+                      <span className="mut text-[11px] leading-5">
+                        نمای ساختمان و محیط این عکس حفظ شده و تابلو روی آن شبیه‌سازی می‌شود.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setLocationFile(null)}
+                      aria-label="حذف عکس محل نصب"
+                      className="btn-ghost !min-h-[34px] !py-1 !px-2.5 text-xs shrink-0"
+                    >
+                      <Trash2 size={14} />
+                      <span className="hidden sm:inline">حذف</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-center">
+                <EditSafe
+                  type="submit"
+                  disabled={busy || quotaExhausted}
+                  className="btn-acc w-full sm:w-auto sm:min-w-[220px] disabled:opacity-55"
+                >
+                  {busy ? <Loader2 size={18} className="animate-spin" /> : <Wand2 size={18} />}
+                  <span>{busy ? 'در حال طراحی…' : 'طراحی کن'}</span>
+                </EditSafe>
+              </div>
+            </form>
+
+            {/* Simple inline usage code redemption within the prompt section */}
+            <form onSubmit={handleRedeem} className="pt-3 border-t border-[var(--line)] grid gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs mut shrink-0">
+                  <Ticket size={14} style={{ color: 'var(--acc)' }} />
+                  <span>کد افزایش اعتبار دارید؟</span>
+                </span>
+                <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+                  <input
+                    className="inp !py-2 text-xs sm:text-sm uppercase flex-1 min-w-0"
+                    dir="ltr"
+                    maxLength={32}
+                    placeholder="TM-XXXX-XXXX"
+                    value={codeInput}
+                    onChange={(e) => setCodeInput(e.target.value)}
+                    aria-label="کد افزایش اعتبار"
+                  />
+                  <EditSafe
+                    type="submit"
+                    disabled={redeeming || !codeInput.trim()}
+                    className="btn-ghost !min-h-[40px] !py-1.5 !px-3.5 text-xs shrink-0 disabled:opacity-50"
+                  >
+                    {redeeming ? <Loader2 size={14} className="animate-spin" /> : null}
+                    <span>{redeeming ? 'در حال بررسی…' : 'اعمال کد'}</span>
+                  </EditSafe>
+                </div>
+              </div>
+              {redeemFeedback && (
+                <p
+                  className="text-xs leading-6 m-0"
+                  style={{ color: redeemFeedback.ok ? 'var(--acc)' : '#f87171' }}
+                >
+                  {redeemFeedback.text}
+                </p>
+              )}
+            </form>
+          </>
+        )}
 
         {busy && (
           <div className="rounded-2xl border border-[var(--line)] min-h-[260px] grid place-items-center p-6 text-center bg-[var(--bg)]">
             <div className="grid place-items-center gap-3">
               <Loader2 size={28} className="animate-spin" style={{ color: 'var(--acc)' }} />
-              <span className="text-sm font-bold">در حال طراحی تابلوی شما…</span>
+              <span className="text-sm font-bold">
+                {locationFile
+                  ? 'در حال شبیه‌سازی تابلو روی عکس محل نصب…'
+                  : 'در حال طراحی تابلوی شما…'}
+              </span>
             </div>
           </div>
         )}

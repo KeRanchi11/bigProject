@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ExternalLink, Eye, Images, KeyRound, Link2, LogOut, Settings, Tags, Type, Wand2 } from 'lucide-react';
+import { Check, ChevronDown, ExternalLink, Eye, Images, KeyRound, Link2, LogOut, Settings, Tags, Ticket, Type, Wand2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSiteData } from '../../context/SiteDataContext';
 import { DEFAULT_BUSINESS_TAGS } from '../../hooks/useContent';
@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { copyText, getProjectShareUrl } from '../../lib/share';
 import { PALETTE_META } from '../ui/PalettePicker';
 import FileField from '../ui/FileField';
+import AiCodesTab from './AiCodesTab';
 import AiSettingsTab from './AiSettingsTab';
 import LiveEditor from './LiveEditor';
 import TagPicker from './TagPicker';
@@ -18,6 +19,7 @@ const ADMIN_TABS = [
   { id: 'cats', label: 'دسته‌بندی‌ها', group: 'مدیریت و محتوا', icon: Tags },
   { id: 'fonts', label: 'فونت‌ها', group: 'مدیریت و محتوا', icon: Type },
   { id: 'ai', label: 'طراحی هوشمند AI', group: 'تنظیمات و امنیت', icon: Wand2 },
+  { id: 'ai-codes', label: 'کدهای اعتبار AI', group: 'تنظیمات و امنیت', icon: Ticket },
   { id: 'settings', label: 'تنظیمات سایت', group: 'تنظیمات و امنیت', icon: Settings },
   { id: 'password', label: 'رمز عبور', group: 'تنظیمات و امنیت', icon: KeyRound },
 ];
@@ -697,7 +699,9 @@ export default function Dashboard({ content, initialTab = 'live', onAiChanged, o
         </>
       )}
 
-      {tab === 'ai' && <AiSettingsTab notify={notify} onChanged={onAiChanged} />}
+      {tab === 'ai' && <AiSettingsTab notify={notify} onChanged={onAiChanged} onOpenCodes={() => setTab('ai-codes')} />}
+
+      {tab === 'ai-codes' && <AiCodesTab notify={notify} />}
 
       {tab === 'settings' && (
         <div className="card card-pad grid grid-cols-[minmax(0,1fr)] gap-3 max-w-xl">

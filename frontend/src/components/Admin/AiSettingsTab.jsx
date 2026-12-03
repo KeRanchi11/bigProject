@@ -1,6 +1,7 @@
-import { CheckCircle2, Eye, EyeOff, KeyRound, Loader2, RefreshCw, ShieldCheck, Trash2, Upload, XCircle } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, KeyRound, Loader2, RefreshCw, ShieldCheck, Sparkles, Ticket, Trash2, Upload, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { faNum } from '../../lib/pricing';
 import FileField from '../ui/FileField';
 
 const PROTOCOLS = [
@@ -9,9 +10,10 @@ const PROTOCOLS = [
   { id: 'gemini_native', label: 'Google Gemini Image API' },
 ];
 
-export default function AiSettingsTab({ notify, onChanged }) {
+export default function AiSettingsTab({ notify, onChanged, onOpenCodes }) {
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState(true);
+  const [systemPrompt, setSystemPrompt] = useState('');
   const [protocol, setProtocol] = useState('openai_images');
   const [baseUrl, setBaseUrl] = useState('');
   const [model, setModel] = useState('gpt-image-2.6');
@@ -19,7 +21,6 @@ export default function AiSettingsTab({ notify, onChanged }) {
   const [keyHint, setKeyHint] = useState('');
   const [newApiKey, setNewApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
-  const [dailyLimit, setDailyLimit] = useState(20);
   const [importFile, setImportFile] = useState(null);
   const [models, setModels] = useState([]);
   const [fetchingModels, setFetchingModels] = useState(false);
@@ -31,12 +32,12 @@ export default function AiSettingsTab({ notify, onChanged }) {
   const applySettings = useCallback((s) => {
     if (!s) return;
     setEnabled(!!s.enabled);
+    setSystemPrompt(typeof s.systemPrompt === 'string' ? s.systemPrompt : '');
     setProtocol(PROTOCOLS.some((p) => p.id === s.protocol) ? s.protocol : 'openai_images');
     setBaseUrl(s.baseUrl || '');
     setModel(s.model || '');
     setHasKey(!!s.hasKey);
     setKeyHint(s.keyHint || '');
-    setDailyLimit(Number.isFinite(Number(s.dailyLimit)) ? Number(s.dailyLimit) : 20);
   }, []);
 
   useEffect(() => {
@@ -56,10 +57,10 @@ export default function AiSettingsTab({ notify, onChanged }) {
     try {
       const payload = {
         enabled,
+        systemPrompt: systemPrompt.trim(),
         protocol,
         baseUrl: baseUrl.trim(),
         model: model.trim(),
-        dailyLimit: Math.max(0, Number(dailyLimit) || 0),
         ...(newApiKey.trim() !== '' ? { apiKey: newApiKey.trim() } : {}),
       };
       const j = await api.saveAiSettings(payload);
@@ -80,7 +81,7 @@ export default function AiSettingsTab({ notify, onChanged }) {
     setSaving(true);
     setTestResult(null);
     try {
-      const j = await api.saveAiSettings({ enabled, protocol, baseUrl: baseUrl.trim(), model: model.trim(), dailyLimit, clearKey: true });
+      const j = await api.saveAiSettings({ enabled, protocol, baseUrl: baseUrl.trim(), model: model.trim(), clearKey: true });
       applySettings(j.settings);
       setNewApiKey('');
       onChanged?.();
@@ -191,10 +192,60 @@ export default function AiSettingsTab({ notify, onChanged }) {
       </div>
 
       <form onSubmit={handleSave} className="card card-pad grid gap-3.5">
-        <label className="flex items-center gap-2 text-sm font-bold cursor-pointer">
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-          <span>فعال‌سازی بخش طراحی هوشمند در سایت</span>
-        </label>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--line)]">
+          <label className="flex items-center gap-2 text-sm font-bold cursor-pointer">
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+            <span>فعال‌سازی بخش طراحی هوشمند در سایت</span>
+          </label>
+          {onOpenCodes && (
+            <button
+              type="button"
+              onClick={onOpenCodes}
+              className="btn-ghost !min-h-[34px] !py-1 !px-3 text-xs"
+            >
+              <Ticket size={14} style={{ color: 'var(--acc)' }} />
+              <span>مدیریت کدهای اعتبار</span>
+            </button>
+          )}
+        </div>
+
+        <p className="mut text-xs leading-6 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3 py-2">
+          هر کاربر روزانه ۱ طراحی رایگان دارد و پس از آن می‌تواند با وارد کردن کد اعتبار صادرشده توسط مدیر، طرح‌های بیشتری بسازد.
+        </p>
+
+        <div className="text-sm grid gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="ai-global-system-prompt" className="inline-flex items-center gap-1.5 font-bold">
+              <Sparkles size={15} style={{ color: 'var(--acc)' }} />
+              <span>پرامپت سیستم دائمی (Global System Prompt)</span>
+            </label>
+            {systemPrompt !== '' && (
+              <button
+                type="button"
+                onClick={() => setSystemPrompt('')}
+                className="text-xs mut hover:text-[var(--ink)]"
+              >
+                پاک کردن
+              </button>
+            )}
+          </div>
+          <p className="mut text-xs leading-6">
+            این متن به‌طور خودکار با هر پرامپت ارسالی کاربر ترکیب شده و به مدل تولید تصویر فرستاده می‌شود.
+          </p>
+          <textarea
+            id="ai-global-system-prompt"
+            className="inp leading-7 text-sm"
+            rows={4}
+            dir="auto"
+            maxLength={4000}
+            value={systemPrompt}
+            onChange={(e) => setSystemPrompt(e.target.value)}
+            placeholder="مثلاً: طراحی رئال و حرفه‌ای تابلوی تبلیغاتی قابل ساخت در کارگاه، با نورپردازی طبیعی، متریال باکیفیت و خوانایی بالای حروف…"
+          />
+          <span className="mut text-[11px] text-left" dir="ltr">
+            {faNum(systemPrompt.length)} / {faNum(4000)}
+          </span>
+        </div>
 
         <label className="text-sm grid gap-1">
           <span>نوع API تولید تصویر</span>
@@ -292,18 +343,6 @@ export default function AiSettingsTab({ notify, onChanged }) {
             </button>
           </div>
         </div>
-
-        <label className="text-sm grid gap-1">
-          <span>سقف روزانه هر کاربر (۰ = نامحدود)</span>
-          <input
-            className="inp"
-            type="number"
-            min={0}
-            max={1000}
-            value={dailyLimit}
-            onChange={(e) => setDailyLimit(Math.max(0, Number(e.target.value) || 0))}
-          />
-        </label>
 
         {testResult && (
           <div

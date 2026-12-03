@@ -36,7 +36,17 @@ export default function App() {
   const [deepLinkLoading, setDeepLinkLoading] = useState(false);
   const [admin, setAdmin] = useState(false);
   const [adminTab, setAdminTab] = useState('live');
-  const [aiStatus, setAiStatus] = useState({ enabled: true, configured: false, maxReferences: 4, dailyLimit: 20 });
+  const [aiStatus, setAiStatus] = useState({
+    enabled: true,
+    configured: false,
+    freeDailyLimit: 1,
+    freeUsedToday: 0,
+    freeRemaining: 1,
+    codeCredits: 0,
+    totalAvailable: 1,
+    canGenerate: false,
+    maxReferences: 2,
+  });
   const deepLinkReqRef = useRef(0);
   const allKnownRef = useRef([]);
 
@@ -185,6 +195,13 @@ export default function App() {
               aiStatus={aiStatus}
               whatsapp={content.whatsapp}
               notify={notify}
+              onQuotaChanged={(nextQuota) => {
+                if (nextQuota && typeof nextQuota === 'object') {
+                  setAiStatus((prev) => ({ ...prev, ...nextQuota }));
+                } else {
+                  refreshAiStatus();
+                }
+              }}
             />
             <About />
             <Contact notify={notify} />
@@ -194,8 +211,8 @@ export default function App() {
         {page === 'fonts' && <FontPreview content={content} onBack={() => scrollTo('top')} />}
         {page === 'admin' && (
           admin
-            ? <Dashboard content={content} initialTab={adminTab} onAiChanged={refreshAiStatus} notify={notify} onContent={async (patch) => { await save(patch); }} onExit={async () => { await api.logout(); setAdmin(false); scrollTo('top'); }} />
-            : <Login notify={notify} onOk={() => { setAdmin(true); notify('خوش آمدید'); }} />
+            ? <Dashboard content={content} initialTab={adminTab} onAiChanged={refreshAiStatus} notify={notify} onContent={async (patch) => { await save(patch); }} onExit={async () => { await api.logout(); setAdmin(false); refreshAiStatus(); scrollTo('top'); }} />
+            : <Login notify={notify} onOk={() => { setAdmin(true); refreshAiStatus(); notify('خوش آمدید'); }} />
         )}
 
         <Footer content={content} onAdmin={() => { setAdminTab('live'); scrollTo('admin'); }} onHome={() => scrollTo('top')} isAdminPage={page === 'admin'} />

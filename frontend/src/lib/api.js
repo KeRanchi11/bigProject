@@ -1,4 +1,6 @@
 // Tiny fetch wrapper with CSRF + session cookies. Same-origin, no CORS *.
+import { getVisitorId } from './visitor';
+
 let csrf = '';
 
 export async function getCsrf() {
@@ -19,7 +21,7 @@ async function req(path, opts = {}, retried = false) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(body);
   }
-  if ((opts.method || 'GET').toUpperCase() !== 'GET' && !isForm) {
+  if ((opts.method || 'GET').toUpperCase() !== 'GET') {
     headers['X-CSRF-Token'] = await getCsrf();
   }
   const r = await fetch(path, { credentials: 'same-origin', ...opts, headers, body });
@@ -83,8 +85,16 @@ export const api = {
   saveHero: (obj) => req('/api/hero', { method: 'PUT', body: obj }),
   getFooter: () => req('/api/footer'),
   saveFooter: (obj) => req('/api/footer', { method: 'PUT', body: obj }),
-  login: (username, password) => req('/api/admin/login', { method: 'POST', body: { username, password } }),
-  logout: () => req('/api/admin/logout', { method: 'POST', body: {} }),
+  login: async (username, password) => {
+    const j = await req('/api/admin/login', { method: 'POST', body: { username, password } });
+    if (j?.csrf) csrf = j.csrf;
+    return j;
+  },
+  logout: async () => {
+    const j = await req('/api/admin/logout', { method: 'POST', body: {} });
+    csrf = '';
+    return j;
+  },
   status: () => req('/api/admin/status'),
   changePassword: (currentPassword, newPassword) =>
     req('/api/admin/password', { method: 'POST', body: { currentPassword, newPassword } }),
@@ -97,8 +107,22 @@ export const api = {
   uploadImage: (file, opts = {}) => uploadFile('/api/upload' + (opts.thumb === false ? '?thumb=0' : ''), file),
   uploadFont: (file) => uploadFile('/api/upload-font', file),
   deleteFont: (url) => req('/api/admin/fonts', { method: 'DELETE', body: { url } }),
-  aiStatus: () => req('/api/ai/status'),
-  aiGenerate: (obj) => req('/api/ai/generate', { method: 'POST', body: obj }),
+  aiStatus: () => req('/api/ai/status', { headers: { 'X-Visitor-Id': getVisitorId() } }),
+  aiGenerate: (obj) => {
+    let body = obj;
+    if (obj && typeof obj === 'object' && obj.locationImage) {
+      const fd = new FormData();
+      fd.append('prompt', obj.prompt || '');
+      fd.append('locationImage', obj.locationImage);
+      body = fd;
+    }
+    return req('/api/ai/generate', { method: 'POST', headers: { 'X-Visitor-Id': getVisitorId() }, body });
+  },
+  aiRedeem: (code) => req('/api/ai/redeem', { method: 'POST', headers: { 'X-Visitor-Id': getVisitorId() }, body: { code } }),
+  getAiCodes: () => req('/api/admin/ai-codes'),
+  createAiCode: (obj) => req('/api/admin/ai-codes', { method: 'POST', body: obj }),
+  updateAiCode: (id, obj) => req('/api/admin/ai-codes/' + encodeURIComponent(id), { method: 'PUT', body: obj }),
+  deleteAiCode: (id) => req('/api/admin/ai-codes/' + encodeURIComponent(id), { method: 'DELETE' }),
   getAiSettings: () => req('/api/admin/ai-settings'),
   saveAiSettings: (obj) => req('/api/admin/ai-settings', { method: 'PUT', body: obj }),
   importAiKeyFile: (file, target = 'primary') => uploadFile('/api/admin/ai-settings/import-key?target=' + encodeURIComponent(target), file),
