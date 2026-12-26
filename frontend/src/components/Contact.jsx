@@ -66,7 +66,8 @@ export default function Contact({ notify }) {
                   as="a"
                   className="btn-acc"
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
+                  aria-label="گفت‌وگو و مشاوره رایگان در واتساپ"
                   href={'https://wa.me/' + wa}
                 >
                   <EditableText textKey="contact.whatsappBtn" section="contact" label="دکمه واتساپ تماس" fallback="گفت‌وگو در واتساپ" />
@@ -77,7 +78,8 @@ export default function Contact({ notify }) {
                   as="a"
                   className="btn-ghost"
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
+                  aria-label="صفحه اینستاگرام تابلوسازی ملکی"
                   href={contact.instagram || '#'}
                 >
                   <EditableText textKey="contact.instagramBtn" section="contact" label="دکمه اینستاگرام تماس" fallback="اینستاگرام" />

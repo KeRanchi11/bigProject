@@ -71,7 +71,7 @@ export default function Lightbox({ project, loading = false, all, liked, count, 
     <div className="fixed inset-0 z-[60] grid place-items-center p-4" style={{ background: 'rgba(0,0,0,.65)' }} onClick={onClose} role="dialog" aria-modal="true">
       <div className="card max-w-3xl w-full overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <div className="relative">
-          <img src={project.image_url || project.image} alt={project.title} decoding="async" className="w-full max-h-[60vh] object-contain bg-black" />
+          <img src={project.image_url || project.image} alt={project.title ? `${project.title} — نمونه کار ${project.category || 'تابلو'} در دزفول` : 'نمونه کار تابلو سازی در دزفول'} width={project.portrait ? 600 : 800} height={project.portrait ? 800 : 600} decoding="async" className="w-full max-h-[60vh] object-contain bg-black" />
           <button onClick={onClose} aria-label="بستن" className="absolute top-3 left-3 card !rounded-full p-2"><X size={18} /></button>
         </div>
         <div className="pad flex flex-wrap items-center justify-between gap-3">
@@ -95,7 +95,7 @@ export default function Lightbox({ project, loading = false, all, liked, count, 
                 <Share2 size={16} style={{ color: 'var(--acc)' }} />
               </button>
             )}
-            <EditSafe as="a" className="btn-acc" target="_blank" rel="noreferrer" href={'https://wa.me/' + (whatsapp || '989121234567') + '?text=' + encodeURIComponent('سلام، درباره «' + project.title + '» مشاوره می‌خواهم.' + (shareUrl ? '\n' + shareUrl : ''))}>
+            <EditSafe as="a" className="btn-acc" target="_blank" rel="noopener noreferrer" aria-label={project.title ? `سفارش و مشاوره ${project.title} در واتساپ` : 'سفارش و مشاوره در واتساپ'} href={'https://wa.me/' + (whatsapp || '989121234567') + '?text=' + encodeURIComponent('سلام، درباره «' + project.title + '» مشاوره می‌خواهم.' + (shareUrl ? '\n' + shareUrl : ''))}>
               <EditableText textKey="lightbox.orderBtn" fallback={orderText} />
             </EditSafe>
           </div>

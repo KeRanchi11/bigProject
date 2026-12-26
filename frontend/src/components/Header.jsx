@@ -50,9 +50,14 @@ export default function Header({ content, themeProps, onNav, onAdmin, isPreview 
       className={'site-header' + (scrolled ? ' scrolled' : '') + (isPreview ? ' !relative !top-auto' : '')}
     >
       <div className="wrap flex items-center justify-between py-3 gap-3">
-        <EditSafe type="button" onClick={() => go('top')} className="flex items-center gap-2 font-extrabold text-lg cursor-pointer shrink-0">
+        <EditSafe
+          type="button"
+          onClick={() => go('top')}
+          aria-label={content.brandName ? `${content.brandName} — بازگشت به صفحه اصلی` : 'صفحه اصلی تابلوسازی ملکی'}
+          className="flex items-center gap-2 font-extrabold text-lg cursor-pointer shrink-0"
+        >
           {content.logoUrl
-            ? <img src={content.logoUrl} alt={content.brandName} className="h-9 w-auto max-w-[180px] object-contain" />
+            ? <img src={content.logoUrl} alt={content.brandName ? `لوگوی ${content.brandName} — تابلو سازی دزفول` : 'لوگوی تابلوسازی ملکی در دزفول'} width="36" height="36" decoding="async" className="h-9 w-auto max-w-[180px] object-contain" />
             : (showBrandIcon && (
               <span className="grid place-items-center min-h-9 min-w-9 p-2 rounded-xl btn-acc">
                 <EditableIcon elementId="icon.header.brand" defaultIcon="Sparkles" size={19} section="header" label="آیکون برند هدر" />

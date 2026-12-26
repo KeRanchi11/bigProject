@@ -203,8 +203,8 @@ export default function Gallery({ hook, likes, onOpen, notify, categories }) {
               const isLiked = likes.liked.has(p.id);
               return (
                 <article key={p.id} className="card overflow-hidden">
-                  <button onClick={() => onOpen(p.id)} className="block w-full">
-                    <img src={p.thumbnail_url || p.image_url || p.image} alt={p.title} loading="lazy" decoding="async" className="gal-img" />
+                  <button onClick={() => onOpen(p.id)} aria-label={p.title ? `مشاهده جزئیات ${p.title}` : 'مشاهده جزئیات نمونه‌کار'} className="block w-full">
+                    <img src={p.thumbnail_url || p.image_url || p.image} alt={p.title ? `${p.title} — نمونه کار ${p.category || 'تابلو'} در دزفول` : 'نمونه کار تابلو سازی اجرا شده در دزفول'} width="400" height="230" loading="lazy" decoding="async" className="gal-img" />
                   </button>
                   <div className="p-3 grid gap-2">
                     <div className="flex items-center justify-between gap-2">

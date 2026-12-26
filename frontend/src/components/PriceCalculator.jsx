@@ -44,9 +44,9 @@ export default function PriceCalculator({ content, onBack, notify }) {
       <div className="grid md:grid-cols-5 gap-4">
         <div className="card card-pad md:col-span-3 grid gap-4">
           <div>
-            <h3 className="font-extrabold mb-2">
+            <h2 className="font-extrabold mb-2">
               <EditableText textKey="price.typeHeading" section="price" fallback="نوع تابلو" />
-            </h3>
+            </h2>
             <div className="grid grid-cols-2 gap-2">
               {Object.entries(PRICE_RULES).map(([k, v]) => (
                 <EditSafe key={k} type="button" onClick={() => setType(k)} className={'card !rounded-xl px-4 py-3 text-right cursor-pointer ' + (type === k ? '!border-[var(--acc)]' : '')}>
@@ -76,9 +76,9 @@ export default function PriceCalculator({ content, onBack, notify }) {
             <EditableText textKey="price.areaLabel" section="price" fallback="مساحت:" /> {faNum(r.area.toFixed(1))} <EditableText textKey="price.areaUnit" section="price" fallback="مترمربع" />
           </p>
           <div>
-            <h3 className="font-extrabold mb-2">
+            <h2 className="font-extrabold mb-2">
               <EditableText textKey="price.extrasHeading" section="price" fallback="خدمات جانبی" />
-            </h3>
+            </h2>
             <div className="grid grid-cols-1 gap-2">
               {Object.entries(EXTRAS).map(([k, v]) => (
                 <EditSafe as="label" editAs="div" key={k} className="card !rounded-xl px-4 py-2.5 flex items-center justify-between gap-2 cursor-pointer text-sm">
@@ -94,9 +94,9 @@ export default function PriceCalculator({ content, onBack, notify }) {
         </div>
         <div className="md:col-span-2">
           <div className="card card-pad sticky top-20">
-            <h3 className="font-extrabold mb-3">
+            <h2 className="font-extrabold mb-3">
               <EditableText textKey="price.summaryHeading" section="price" fallback="خلاصه قیمت" />
-            </h3>
+            </h2>
             <div className="grid gap-2 text-sm">
               <div className="flex justify-between"><span className="mut"><EditableText elementId="price.basePrefix.summary" textKey="price.basePrefix" section="price" fallback="پایه" /> ({typeLabel(type, rule.label)})</span><b>{faPrice(rule.base)}</b></div>
               <div className="flex justify-between"><span className="mut"><EditableText textKey="price.areaSummaryLabel" section="price" fallback="مساحت" /> ({faNum(r.area.toFixed(1))} متر²)</span><b>{faPrice(r.base - rule.base)}</b></div>

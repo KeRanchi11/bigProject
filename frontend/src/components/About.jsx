@@ -58,7 +58,7 @@ export default function About() {
       </div>
       <div className="card overflow-hidden relative">
         {about.image
-          ? <img src={about.image} alt="درباره ما" loading="lazy" className="w-full h-72 object-cover" />
+          ? <img src={about.image} alt={about.headline1 || about.headline2 ? `کارگاه تابلوسازی ملکی در دزفول — ${[about.headline1, about.headline2].filter(Boolean).join(' ')}` : 'کارگاه و نمونه کار تابلوسازی ملکی در دزفول'} width="640" height="288" loading="lazy" decoding="async" className="w-full h-72 object-cover" />
           : (
             <div className="h-72 grid place-items-center mut px-4 text-center">
               {showImgPh && <EditableText textKey="about.imagePlaceholder" section="about" label="متن جایگزین تصویر" fallback="تصویر کارگاه / نمونه‌کار شاخص" />}

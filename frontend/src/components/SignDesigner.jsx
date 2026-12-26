@@ -280,7 +280,8 @@ export default function SignDesigner({
                   <a
                     href={contactAdminHref}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
+                    aria-label="تماس با مدیر وب‌سایت در واتساپ"
                     className="btn-ghost !min-h-[36px] !py-1.5 !px-3.5 text-xs"
                   >
                     <MessageCircle size={14} style={{ color: 'var(--acc)' }} />
@@ -332,7 +333,10 @@ export default function SignDesigner({
                     {locationPreview && (
                       <img
                         src={locationPreview}
-                        alt={locationFile.name}
+                        alt={locationFile.name ? `پیش‌نمایش عکس محل نصب تابلو: ${locationFile.name}` : 'پیش‌نمایش عکس محل نصب تابلو'}
+                        width="56"
+                        height="56"
+                        decoding="async"
                         className="w-14 h-14 rounded-lg object-cover border border-[var(--line)] shrink-0"
                       />
                     )}
@@ -441,7 +445,10 @@ export default function SignDesigner({
             <div className="rounded-2xl overflow-hidden border border-[var(--line)] bg-black">
               <img
                 src={result.imageUrl}
-                alt={result.prompt}
+                alt={result.prompt ? `طرح پیشنهادی تابلو: ${result.prompt}` : 'طرح پیشنهادی تابلو تبلیغاتی'}
+                width="768"
+                height="460"
+                decoding="async"
                 onClick={() => setZoomed(true)}
                 className="w-full max-h-[460px] object-contain cursor-zoom-in mx-auto block"
               />
@@ -458,7 +465,8 @@ export default function SignDesigner({
               <a
                 href={whatsappHref}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
+                aria-label="سفارش ساخت این طرح تابلو در واتساپ"
                 className="btn-acc !min-h-[40px] !py-2 !px-5 text-xs"
               >
                 <MessageCircle size={15} />
@@ -479,7 +487,7 @@ export default function SignDesigner({
         >
           <div className="card max-w-4xl w-full overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="relative bg-black">
-              <img src={result.imageUrl} alt={result.prompt} className="w-full max-h-[80vh] object-contain mx-auto block" />
+              <img src={result.imageUrl} alt={result.prompt ? `طرح پیشنهادی تابلو: ${result.prompt}` : 'طرح پیشنهادی تابلو تبلیغاتی'} width="896" height="600" decoding="async" className="w-full max-h-[80vh] object-contain mx-auto block" />
               <button
                 type="button"
                 onClick={() => setZoomed(false)}

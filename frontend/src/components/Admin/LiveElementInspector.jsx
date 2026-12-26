@@ -283,6 +283,7 @@ export default function LiveElementInspector({ onDelete, onDuplicate }) {
                     key={val}
                     type="button"
                     title={ttl}
+                    aria-label={ttl}
                     onClick={() => updateProp({ textAlign: val })}
                     className="p-1.5 hover:bg-[var(--card)]"
                     style={currentAlign === val ? { background: 'var(--acc)', color: '#14100c' } : undefined}
@@ -373,6 +374,7 @@ export default function LiveElementInspector({ onDelete, onDuplicate }) {
                 key={c.label}
                 type="button"
                 title={c.label}
+                aria-label={c.label}
                 onClick={() => updateProp({ color: c.value })}
                 className="w-5 h-5 rounded-full border transition-transform hover:scale-110"
                 style={{

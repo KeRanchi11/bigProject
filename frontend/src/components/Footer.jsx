@@ -46,7 +46,7 @@ export default function Footer({ content, onAdmin, onHome, isAdminPage }) {
               {showPhoneBlock && (
                 info.phone_link && !editMode
                   ? (
-                    <a href={info.phone_link} className="inline-flex items-center gap-2">
+                    <a href={info.phone_link} aria-label={info.phone ? `تماس تلفنی با ${info.phone}` : 'تماس تلفنی با تابلوسازی ملکی'} className="inline-flex items-center gap-2">
                       {showPhoneIcon && <EditableIcon elementId="icon.footer.phone" defaultIcon="Phone" size={16} className="shrink-0" style={{ color: 'var(--acc)' }} section="footer" label="آیکون تلفن فوتر" />}
                       {showPhoneText && <span>{info.phone}</span>}
                     </a>
@@ -61,7 +61,7 @@ export default function Footer({ content, onAdmin, onHome, isAdminPage }) {
               {showInstaBlock && (
                 instaHref && !editMode
                   ? (
-                    <a href={instaHref} target="_blank" rel="noreferrer" aria-label="اینستاگرام" className="inline-flex items-center gap-2">
+                    <a href={instaHref} target="_blank" rel="noopener noreferrer" aria-label="اینستاگرام" className="inline-flex items-center gap-2">
                       {showInstaIcon && <EditableIcon elementId="icon.footer.instagram" defaultIcon="Instagram" size={18} style={{ color: 'var(--acc)' }} section="footer" label="آیکون اینستاگرام فوتر" />}
                       {showInstaText && info.insta_label ? <span>{info.insta_label}</span> : null}
                     </a>
@@ -76,7 +76,7 @@ export default function Footer({ content, onAdmin, onHome, isAdminPage }) {
               {showAddressBlock && (
                 info.map_link && !editMode
                   ? (
-                    <a href={info.map_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2">
+                    <a href={info.map_link} target="_blank" rel="noopener noreferrer" aria-label={info.address ? `مشاهده موقعیت کارگاه روی نقشه: ${info.address}` : 'مشاهده موقعیت کارگاه روی نقشه'} className="inline-flex items-center gap-2">
                       {showAddressIcon && <EditableIcon elementId="icon.footer.address" defaultIcon="MapPin" size={16} className="shrink-0" style={{ color: 'var(--acc)' }} section="footer" label="آیکون آدرس فوتر" />}
                       {showAddressText && <span>{info.address}</span>}
                     </a>
@@ -144,7 +144,7 @@ export default function Footer({ content, onAdmin, onHome, isAdminPage }) {
           </span>
           <span className="inline-flex items-center gap-3 shrink-0">
             {content.logoUrl
-              ? <img src={content.logoUrl} alt={content.brandName} className="h-8 w-auto max-w-[160px] object-contain" />
+              ? <img src={content.logoUrl} alt={content.brandName ? `لوگوی ${content.brandName}` : 'لوگوی تابلوسازی ملکی'} width="32" height="32" loading="lazy" decoding="async" className="h-8 w-auto max-w-[160px] object-contain" />
               : null}
             {showBrand && (
               <b className="whitespace-nowrap">

@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /includes/
+Disallow: /config/
+Disallow: /sql/
+
+Sitemap: https://tablosazimaleki.ir/sitemap.xml

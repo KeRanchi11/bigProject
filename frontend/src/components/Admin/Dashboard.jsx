@@ -459,7 +459,7 @@ export default function Dashboard({ content, initialTab = 'live', onAiChanged, o
                 {copiedId === 'created' ? <Check size={14} /> : <Link2 size={14} />}
                 <span>{copiedId === 'created' ? 'کپی شد' : 'کپی لینک'}</span>
               </button>
-              <a href={createdShare.url} target="_blank" rel="noreferrer" className="btn-ghost !min-h-0 !py-2 !px-3 text-xs shrink-0">
+              <a href={createdShare.url} target="_blank" rel="noopener noreferrer" aria-label="باز کردن لینک تصویر" className="btn-ghost !min-h-0 !py-2 !px-3 text-xs shrink-0">
                 <ExternalLink size={14} />
                 <span>مشاهده</span>
               </a>
@@ -471,7 +471,7 @@ export default function Dashboard({ content, initialTab = 'live', onAiChanged, o
               const shareUrl = getProjectShareUrl(p);
               return (
               <div key={p.id} className="card overflow-hidden">
-                <img src={p.thumbnail_url || p.image_url || p.image} alt={p.title} loading="lazy" decoding="async" className="gal-img !h-36" />
+                <img src={p.thumbnail_url || p.image_url || p.image} alt={p.title} width="320" height="144" loading="lazy" decoding="async" className="gal-img !h-36" />
                 <div className="p-3 text-sm grid gap-2">
                   <b className="truncate">{p.title}</b>
                   <div className="flex items-center gap-2">
@@ -495,7 +495,7 @@ export default function Dashboard({ content, initialTab = 'live', onAiChanged, o
                       {copiedId === p.id ? <Check size={13} style={{ color: 'var(--acc)' }} /> : <Link2 size={13} style={{ color: 'var(--acc)' }} />}
                       <span>{copiedId === p.id ? 'کپی شد' : 'کپی لینک'}</span>
                     </button>
-                    <a href={shareUrl} target="_blank" rel="noreferrer" className="btn-ghost !min-h-0 !py-1.5 !px-2 text-xs" title="باز کردن لینک تصویر" aria-label="باز کردن لینک تصویر">
+                    <a href={shareUrl} target="_blank" rel="noopener noreferrer" className="btn-ghost !min-h-0 !py-1.5 !px-2 text-xs" title="باز کردن لینک تصویر" aria-label="باز کردن لینک تصویر">
                       <ExternalLink size={13} />
                     </a>
                     <button type="button" className="btn-ghost !min-h-0 !py-1.5 !px-2 text-xs" onClick={() => openEdit(p)}>✏️ ویرایش</button>
@@ -534,7 +534,7 @@ export default function Dashboard({ content, initialTab = 'live', onAiChanged, o
                 <div className="text-sm">
                   <span className="mut">تصویر فعلی:</span>
                   <div className="mt-2 rounded-lg overflow-hidden border" style={{ borderColor: 'var(--line)' }}>
-                    <img src={editFile ? URL.createObjectURL(editFile) : editForm.image} alt={editForm.title} className="w-full h-48 object-cover" />
+                    <img src={editFile ? URL.createObjectURL(editFile) : editForm.image} alt={editForm.title} width="512" height="192" decoding="async" className="w-full h-48 object-cover" />
                   </div>
                 </div>
 
@@ -574,7 +574,7 @@ export default function Dashboard({ content, initialTab = 'live', onAiChanged, o
                       {copiedId === 'modal' ? <Check size={14} style={{ color: 'var(--acc)' }} /> : <Link2 size={14} style={{ color: 'var(--acc)' }} />}
                       <span>{copiedId === 'modal' ? 'کپی شد' : 'کپی'}</span>
                     </button>
-                    <a href={getProjectShareUrl(editProject)} target="_blank" rel="noreferrer" className="btn-ghost !min-h-0 !py-2 !px-2.5 text-xs shrink-0" title="باز کردن لینک تصویر" aria-label="باز کردن لینک تصویر">
+                    <a href={getProjectShareUrl(editProject)} target="_blank" rel="noopener noreferrer" className="btn-ghost !min-h-0 !py-2 !px-2.5 text-xs shrink-0" title="باز کردن لینک تصویر" aria-label="باز کردن لینک تصویر">
                       <ExternalLink size={14} />
                     </a>
                   </div>
@@ -712,7 +712,7 @@ export default function Dashboard({ content, initialTab = 'live', onAiChanged, o
           <div className="text-sm">لوگوی سایت (تک‌رکورد — آپلود جدید جایگزین قبلی می‌شود)
             <div className="flex items-center gap-3 mt-2">
               {content.logoUrl
-                ? <img src={content.logoUrl} alt="لوگوی سایت" className="h-14 w-auto max-w-[220px] object-contain rounded-lg border" style={{ borderColor: 'var(--line)' }} />
+                ? <img src={content.logoUrl} alt="لوگوی سایت" width="56" height="56" decoding="async" className="h-14 w-auto max-w-[220px] object-contain rounded-lg border" style={{ borderColor: 'var(--line)' }} />
                 : <span className="mut text-xs">بدون لوگو (آیکون پیش‌فرض)</span>}
               <FileField accept="image/jpeg,image/png,image/webp,image/gif,image/avif" value={logoFile} onChange={setLogoFile} />
             </div>

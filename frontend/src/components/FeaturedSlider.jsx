@@ -436,8 +436,11 @@ export default function FeaturedSlider({ items, onOpen }) {
               >
                 <img
                   src={item.thumbnail_url || item.image_url || item.image}
-                  alt={item.title || 'پروژه'}
-                  loading="lazy"
+                  alt={item.title ? `${item.title} — نمونه کار ${item.category || 'تابلو تبلیغاتی'} اجرا شده در دزفول` : 'نمونه کار تابلو تبلیغاتی اجرا شده در دزفول'}
+                  width="420"
+                  height="262"
+                  loading={index === 0 ? 'eager' : 'lazy'}
+                  fetchpriority={index === 0 ? 'high' : undefined}
                   decoding="async"
                   draggable={false}
                 />
